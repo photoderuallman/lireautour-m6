@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>LIREAUTOUR</title>
+    <style>
+      @font-face {
+        font-family: "Lire Aeonik";
+        src: url("./AeonikTRIAL-SemiBold.otf") format("opentype");
+        font-weight: 600;
+        font-style: normal;
+        font-display: swap;
+      }
+
+      :root {
+        --page-bg: #ffffff;
+        --text: #000000;
+        --viewport-height: 100dvh;
+        --x: clamp(16px, 4vw, 48px);
+        --top: max(14px, env(safe-area-inset-top));
+        --bottom: max(14px, env(safe-area-inset-bottom));
+        --type: clamp(54px, 15.25vw, 92px);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        min-height: 100%;
+        margin: 0;
+        background: var(--page-bg);
+      }
+
+      body {
+        overflow: hidden;
+        color: var(--text);
+        font-family: "Lire Aeonik", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+        letter-spacing: 0;
+      }
+
+      main {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        height: 100svh;
+        height: var(--viewport-height);
+        background: var(--page-bg);
+      }
+
+      a {
+        position: absolute;
+        display: block;
+        color: currentColor;
+        font-size: var(--type);
+        font-weight: 600;
+        line-height: 0.88;
+        letter-spacing: 0;
+        text-decoration: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      a:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 8px;
+      }
+
+      .left {
+        left: var(--x);
+      }
+
+      .right {
+        right: var(--x);
+      }
+
+      .top {
+        top: var(--top);
+      }
+
+      .middle {
+        top: 50%;
+        transform: translateY(-50%);
+      }
+
+      .bottom {
+        bottom: var(--bottom);
+      }
+
+      @media (min-width: 700px) {
+        :root {
+          --x: clamp(24px, 4.25vw, 72px);
+          --top: clamp(18px, 2vw, 32px);
+          --bottom: clamp(18px, 2vw, 32px);
+          --type: clamp(74px, 9vw, 132px);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main aria-label="LIREAUTOUR recipe channels">
+      <a class="top left" href="https://c1.lireautour.ru/" aria-label="C1">C1</a>
+      <a class="top right" href="https://c2.lireautour.ru/" aria-label="C2">C2</a>
+      <a class="middle left" href="https://c3.lireautour.ru/" aria-label="C3">C3</a>
+      <a class="middle right" href="https://c4.lireautour.ru/" aria-label="C4">C4</a>
+      <a class="bottom left" href="https://c5.lireautour.ru/" aria-label="C5">C5</a>
+      <a class="bottom right" href="https://c6.lireautour.ru/" aria-label="C6">C6</a>
+    </main>
+    <script>
+      const setVisibleViewportHeight = () => {
+        const viewport = window.visualViewport;
+        const height = viewport ? viewport.height : window.innerHeight;
+        document.documentElement.style.setProperty("--viewport-height", `${height}px`);
+      };
+
+      setVisibleViewportHeight();
+      window.addEventListener("resize", setVisibleViewportHeight);
+      window.visualViewport?.addEventListener("resize", setVisibleViewportHeight);
+      window.visualViewport?.addEventListener("scroll", setVisibleViewportHeight);
+    </script>
+  </body>
+</html>

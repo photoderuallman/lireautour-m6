@@ -1,0 +1,17 @@
+{
+  "name": "lireautour/passkey-admin",
+  "description": "LIREAUTOUR admin passkey authentication layer",
+  "type": "project",
+  "require": {
+    "php": ">=8.0",
+    "ext-openssl": "*",
+    "ext-pdo": "*",
+    "ext-pdo_sqlite": "*",
+    "lbuchs/webauthn": "^2.2"
+  },
+  "autoload": {
+    "psr-4": {
+      "lbuchs\\WebAuthn\\": "vendor/lbuchs/webauthn/src/"
+    }
+  }
+}

@@ -1,0 +1,3 @@
+<FilesMatch "^(config|config\.local|database|session|bootstrap|webauthn|vendor)\.php$">
+  Require all denied
+</FilesMatch>

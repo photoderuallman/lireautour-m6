@@ -1,0 +1,26 @@
+DirectoryIndex main.php index.html
+
+<FilesMatch "^(\.env.*|composer\.(json|lock))$">
+  Require all denied
+</FilesMatch>
+
+RewriteEngine On
+
+# The admin application is protected by PHP; the old static file must not
+# remain a bypassable copy of the protected app.
+RewriteCond %{REQUEST_URI} ^(.*/)main\.html$ [NC]
+RewriteRule ^main\.html$ %1main.php [R=302,L]
+
+# Public C subdomains use the same data bank and render through PHP.
+RewriteCond %{HTTP_HOST} ^c[1-6]\.lireautour\.ru$ [NC]
+RewriteRule ^$ public.php [L,QSA]
+
+RewriteCond %{HTTP_HOST} ^c[1-6]\.lireautour\.ru$ [NC]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^([^/]+)/?$ public.php [L,QSA]
+
+# Root Lireautour stays the C index when this folder is reused for lireautour.ru.
+RewriteCond %{HTTP_HOST} ^(www\.)?lireautour\.ru$ [NC]
+RewriteCond %{REQUEST_URI} ^/$
+RewriteRule ^$ index.html [L]

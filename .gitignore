@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+ADMIN/
+ADMIN-upload.zip
+prew.html
+data/store.json
+uploads/originals/
+uploads/derivatives/
+auth/config.local.php
+data/*.sqlite
+data/*.sqlite-*
