@@ -117,7 +117,7 @@
   function title() {
     if (target.type === "c") return workingC?.label || target.id.toUpperCase();
     if (target.type === "pitch") return workingPitch ? `${workingPitch.parentC.toUpperCase()} / ${workingPitch.slug}` : "Pitch";
-    return "Essential Shot Bank";
+    return "ESB";
   }
 
   function shotMap() {
