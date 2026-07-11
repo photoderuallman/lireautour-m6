@@ -9,15 +9,15 @@ $csrf = auth_csrf_token();
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f5f5f7" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="csrf-token" content="<?= auth_h($csrf) ?>" />
-    <title>LIREAUTOUR Admin</title>
+    <title>lireautour M6</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <div id="app">
-      <div class="boot">LIREAUTOUR ADMIN</div>
+      <div class="boot"><span>LIREAUTOURDUMONDE</span><span>commercial photography project</span></div>
     </div>
     <noscript>
       <div class="noscript">JavaScript is required for the admin interface.</div>

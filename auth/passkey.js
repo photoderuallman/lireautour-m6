@@ -1,6 +1,8 @@
 (() => {
   const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
   const statusNode = document.querySelector("[data-auth-status]");
+  let activeLoginController = null;
+  let activeLoginMode = "";
 
   const setStatus = (message, tone = "") => {
     if (!statusNode) return;
@@ -89,9 +91,23 @@
       return;
     }
 
+    if (activeLoginController) {
+      if (useConditional || activeLoginMode === "explicit") {
+        return;
+      }
+      activeLoginController.abort();
+      activeLoginController = null;
+      activeLoginMode = "";
+    }
+
+    const controller = new AbortController();
+    activeLoginController = controller;
+    activeLoginMode = useConditional ? "conditional" : "explicit";
+
     try {
       const options = convertLoginOptions(await postJson("./auth/login-options.php"));
       const request = { publicKey: options.publicKey };
+      request.signal = controller.signal;
       if (useConditional) {
         request.mediation = "conditional";
       }
@@ -101,10 +117,17 @@
       }
     } catch (error) {
       if (error.name === "NotAllowedError" || error.name === "AbortError") {
-        setStatus("Passkey authentication was cancelled.", "");
+        if (!controller.signal.aborted) {
+          setStatus("Passkey authentication was cancelled.", "");
+        }
         return;
       }
       setStatus(error.message || "Passkey authentication failed.", "error");
+    } finally {
+      if (activeLoginController === controller) {
+        activeLoginController = null;
+        activeLoginMode = "";
+      }
     }
   };
 
@@ -130,11 +153,16 @@
       const result = await postJson("./register-verify.php", payload);
       window.location.assign(result.redirect || "../main.php");
     } catch (error) {
+      const message = error.message || "";
+      if (/already registered|credentials already registered|registered with the relying party/i.test(message)) {
+        setStatus("This passkey is already registered here. If it synced from iPhone through iCloud Keychain, use login on this Mac instead. To add a separate backup, use another passkey provider or a hardware security key.", "error");
+        return;
+      }
       if (error.name === "NotAllowedError" || error.name === "AbortError") {
         setStatus("Passkey registration was cancelled.", "");
         return;
       }
-      setStatus(error.message || "Passkey registration failed.", "error");
+      setStatus(message || "Passkey registration failed.", "error");
     }
   };
 
@@ -152,10 +180,10 @@
     beginRegistration(form);
   });
 
-  const conditionalLogin = document.querySelector("[data-passkey-conditional]");
-  if (conditionalLogin && webAuthnAvailable() && PublicKeyCredential.isConditionalMediationAvailable) {
-    PublicKeyCredential.isConditionalMediationAvailable().then((available) => {
-      if (available) beginLogin(true);
-    }).catch(() => {});
+  const autoLogin = document.querySelector("[data-passkey-auto-login]");
+  if (autoLogin) {
+    window.setTimeout(() => {
+      beginLogin(false);
+    }, 250);
   }
 })();

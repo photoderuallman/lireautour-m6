@@ -50,7 +50,7 @@ try {
 
     auth_update_credential_login($credentialId, $webauthn->getSignatureCounter());
     auth_rate_limit_reset('login-verify');
-    auth_login((string) $credential['user_id']);
+    auth_login((string) $credential['user_id'], $credential);
     auth_json(['success' => true, 'redirect' => auth_path('/main.php')]);
 } catch (Throwable $error) {
     auth_json_error('Passkey authentication failed.', 401);

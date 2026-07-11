@@ -8,7 +8,7 @@ The public unit is `Essential Shot`: a curated single image. Shoots/sessions rem
 
 V1 surfaces:
 
-- `c1.lireautour.ru` ... `c6.lireautour.ru`: six evolving public C recipe channels.
+- `c1.lireautour.ru` ... `c5.lireautour.ru`: five evolving public C recipe channels.
 - `c{n}.lireautour.ru/{slug}`: one-off pitch pages under a parent C.
 - `admin.lireautour.ru`: manager interface.
 - `lireautour.ru`: conceptual parent/root, linked from public C roots and optionally from pitch pages.
@@ -45,7 +45,7 @@ Rules:
 
 ### CProfile
 
-Exactly six records: `c1` through `c6`.
+Exactly five visible records: `c1` through `c5`. Older `c6` data can remain in storage for compatibility, but it is not exposed in the admin or public surfaces.
 
 Fields:
 
@@ -175,7 +175,7 @@ No draft/published version split. Saved changes apply immediately to published p
 
 Admin can:
 
-- create manual slug under C1-C6
+- create manual slug under C1-C5
 - publish/disable
 - toggle root navigation
 - toggle parent C navigation
@@ -237,14 +237,14 @@ Recommended routing:
 
 - `lireautour.ru`: conceptual root and C index.
 - `admin.lireautour.ru`: admin app.
-- `c1.lireautour.ru` ... `c6.lireautour.ru`: public C roots.
-- `c1.lireautour.ru/{slug}` ... `c6.lireautour.ru/{slug}`: pitch pages.
+- `c1.lireautour.ru` ... `c5.lireautour.ru`: public C roots.
+- `c1.lireautour.ru/{slug}` ... `c5.lireautour.ru/{slug}`: pitch pages.
 
 Server should parse hostname:
 
 - `admin.*` -> admin app.
-- `c[1-6].*` with `/` -> C root.
-- `c[1-6].*` with `/{slug}` -> pitch page.
+- `c[1-5].*` with `/` -> C root.
+- `c[1-5].*` with `/{slug}` -> pitch page.
 
 ## Storage
 
@@ -291,7 +291,7 @@ Implemented now:
 - Admin UI shell.
 - PHP API backend.
 - Direct admin access without app login.
-- C1-C6 profile editing.
+- C1-C5 profile editing.
 - Client bank.
 - Global per-shot client captions.
 - Pitch creation/editing.

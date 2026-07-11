@@ -1,12 +1,12 @@
 # LIREAUTOUR C Admin
 
-PHP-hosted adaptive portfolio engine for LIREAUTOUR C1-C6 channels and one-off pitch pages.
+PHP-hosted adaptive portfolio engine for LIREAUTOUR C1-C5 channels and one-off pitch pages.
 
 No Node.js build is required for production. The deployable system is plain HTML/CSS/JS plus simple PHP files.
 
 ## Files That Matter
 
-- `index.html` - root C1-C6 index page.
+- `index.html` - root C1-C5 index page.
 - `main.php` - protected admin interface.
 - `main.html` - redirect stub for the old admin URL.
 - `app.js` - admin behavior.
@@ -25,7 +25,7 @@ The PHP backend handles:
 - reading/writing `data/store.json`
 - uploading JPEGs
 - creating large/thumb JPEG derivatives
-- saving C1-C6 profiles
+- saving C1-C5 profiles
 - creating/editing pitch pages
 - hard deleting pitch pages while keeping images
 - managing the global client bank
@@ -55,6 +55,27 @@ php -S 127.0.0.1:8080
 ```
 
 This Mac currently does not expose PHP in shell, so full backend testing should happen on PHP hosting unless PHP is installed locally.
+
+## Local C Folders
+
+Production C pages are not stored as physical folders. They are rendered by `public.php` from `data/store.json` based on the hostname (`c1.lireautour.ru` ... `c5.lireautour.ru`) or `?c=c1`.
+
+For a Mac-local static mirror with real folders, rebuild:
+
+```bash
+python3 tools/build-local-c-pages.py
+```
+
+Open:
+
+```text
+local/index.html
+local/c1/index.html
+...
+local/c5/index.html
+```
+
+The generated pages reflect the current `data/store.json` and `uploads/` content. If the store has no assigned shots, C pages render as empty/disabled shells.
 
 ## Test Folder Deploy
 

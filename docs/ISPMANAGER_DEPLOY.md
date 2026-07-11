@@ -192,7 +192,6 @@ c2.lireautour.ru
 c3.lireautour.ru
 c4.lireautour.ru
 c5.lireautour.ru
-c6.lireautour.ru
 ```
 
 With Apache `.htaccess`, C roots and pitch paths route to `public.php`:
@@ -202,7 +201,7 @@ https://c1.lireautour.ru/
 https://c3.lireautour.ru/123
 ```
 
-If Nginx ignores `.htaccess`, add a site rewrite so all non-file requests on `c1-c6` go to `public.php`.
+If Nginx ignores `.htaccess`, add a site rewrite so all non-file requests on `c1-c5` go to `public.php`.
 
 ## 9. PHP Upload Limits
 

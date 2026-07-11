@@ -6,16 +6,25 @@ DirectoryIndex main.php index.html
 
 RewriteEngine On
 
+RewriteRule ^uploads/derivatives/previews/?$ - [F,L]
+
 # The admin application is protected by PHP; the old static file must not
 # remain a bypassable copy of the protected app.
 RewriteCond %{REQUEST_URI} ^(.*/)main\.html$ [NC]
 RewriteRule ^main\.html$ %1main.php [R=302,L]
 
+# Keep the legacy passkey form safe by routing it through the guarded API.
+RewriteRule ^auth/revoke-credential\.php$ api.php?action=revoke-passkey&legacy=1 [L,QSA]
+
+# Tokenized client previews and their protected media stream.
+RewriteRule ^preview/([A-Za-z0-9_-]{20,128})/media/([A-Fa-f0-9]{40})\.jpg$ preview.php?token=$1&shot=$2 [L,QSA]
+RewriteRule ^preview/([A-Za-z0-9_-]{20,128})/?$ preview.php?token=$1 [L,QSA]
+
 # Public C subdomains use the same data bank and render through PHP.
-RewriteCond %{HTTP_HOST} ^c[1-6]\.lireautour\.ru$ [NC]
+RewriteCond %{HTTP_HOST} ^c[1-5]\.lireautour\.ru$ [NC]
 RewriteRule ^$ public.php [L,QSA]
 
-RewriteCond %{HTTP_HOST} ^c[1-6]\.lireautour\.ru$ [NC]
+RewriteCond %{HTTP_HOST} ^c[1-5]\.lireautour\.ru$ [NC]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^([^/]+)/?$ public.php [L,QSA]

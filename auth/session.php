@@ -100,7 +100,33 @@ function auth_current_user_id(): ?string
     return auth_is_authenticated(false) ? (string) $_SESSION['auth_user_id'] : null;
 }
 
-function auth_login(string $userId): void
+function auth_identity_from_credential_label(string $label): string
+{
+    if (stripos($label, 'lucius') !== false) {
+        return 'Lucius P.';
+    }
+    if (stripos($label, 'anton') !== false) {
+        return 'Anton P.';
+    }
+    return '';
+}
+
+function auth_current_identity(): string
+{
+    if (!auth_is_authenticated(false)) {
+        return '';
+    }
+
+    $label = (string) ($_SESSION['auth_credential_label'] ?? '');
+    if ($label === '' && !empty($_SESSION['auth_credential_id'])) {
+        $credential = auth_find_credential((string) $_SESSION['auth_credential_id']);
+        $label = is_array($credential) ? (string) ($credential['device_label'] ?? '') : '';
+    }
+
+    return auth_identity_from_credential_label($label);
+}
+
+function auth_login(string $userId, ?array $credential = null): void
 {
     auth_start_session();
     session_regenerate_id(true);
@@ -108,6 +134,12 @@ function auth_login(string $userId): void
     $_SESSION['auth_created_at'] = time();
     $_SESSION['auth_last_activity_at'] = time();
     $_SESSION['auth_page_entry_verified'] = true;
+    if ($credential) {
+        $_SESSION['auth_credential_id'] = (string) ($credential['credential_id'] ?? '');
+        $_SESSION['auth_credential_label'] = (string) ($credential['device_label'] ?? '');
+    } else {
+        unset($_SESSION['auth_credential_id'], $_SESSION['auth_credential_label']);
+    }
     auth_csrf_token();
 }
 

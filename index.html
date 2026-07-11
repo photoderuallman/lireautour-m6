@@ -3,9 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#ffffff" />
-    <title>LIREAUTOUR</title>
+    <meta name="theme-color" content="#080808" />
+    <meta
+      name="description"
+      content="LIREAUTOUR — инфраструктура коммерческой фотографии: точная съёмка, постпродакшн и управление производством изображения."
+    />
+    <title>LIREAUTOUR — коммерческая фотография</title>
     <style>
+      @font-face {
+        font-family: "Lire Aeonik";
+        src: url("./AeonikTRIAL-Medium.otf") format("opentype");
+        font-weight: 500;
+        font-style: normal;
+        font-display: swap;
+      }
+
       @font-face {
         font-family: "Lire Aeonik";
         src: url("./AeonikTRIAL-SemiBold.otf") format("opentype");
@@ -15,111 +27,929 @@
       }
 
       :root {
-        --page-bg: #ffffff;
-        --text: #000000;
-        --viewport-height: 100dvh;
-        --x: clamp(16px, 4vw, 48px);
-        --top: max(14px, env(safe-area-inset-top));
-        --bottom: max(14px, env(safe-area-inset-bottom));
-        --type: clamp(54px, 15.25vw, 92px);
+        --dark: #080808;
+        --dark-raised: #111111;
+        --light: #f7f7f3;
+        --white: #ffffff;
+        --ink: #090909;
+        --muted-dark: #a5a5a0;
+        --muted-light: #686864;
+        --hairline-dark: rgba(255, 255, 255, 0.16);
+        --hairline-light: rgba(0, 0, 0, 0.16);
+        --gutter: clamp(18px, 4vw, 64px);
+        --section-y: clamp(92px, 14vw, 210px);
+        --ease: cubic-bezier(0.2, 0, 0, 1);
       }
 
       * {
         box-sizing: border-box;
       }
 
-      html,
+      html {
+        min-width: 320px;
+        margin: 0;
+        background: var(--dark);
+        scroll-behavior: smooth;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+
       body {
-        width: 100%;
+        min-width: 320px;
         min-height: 100%;
         margin: 0;
-        background: var(--page-bg);
-      }
-
-      body {
-        overflow: hidden;
-        color: var(--text);
+        overflow-x: hidden;
+        background: var(--dark);
+        color: var(--white);
         font-family: "Lire Aeonik", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-        letter-spacing: 0;
+        font-weight: 500;
+        letter-spacing: -0.015em;
       }
 
-      main {
-        position: relative;
-        width: 100vw;
-        height: 100vh;
-        height: 100svh;
-        height: var(--viewport-height);
-        background: var(--page-bg);
+      ::selection {
+        background: var(--white);
+        color: var(--ink);
+      }
+
+      .light-section ::selection,
+      .site-footer ::selection {
+        background: var(--ink);
+        color: var(--white);
       }
 
       a {
-        position: absolute;
-        display: block;
         color: currentColor;
-        font-size: var(--type);
-        font-weight: 600;
-        line-height: 0.88;
-        letter-spacing: 0;
         text-decoration: none;
         -webkit-tap-highlight-color: transparent;
       }
 
       a:focus-visible {
         outline: 2px solid currentColor;
-        outline-offset: 8px;
+        outline-offset: 5px;
       }
 
-      .left {
-        left: var(--x);
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
       }
 
-      .right {
-        right: var(--x);
+      h1,
+      h2,
+      h3 {
+        min-width: 0;
+        hyphens: auto;
+        overflow-wrap: anywhere;
+        text-wrap: balance;
       }
 
-      .top {
-        top: var(--top);
+      p,
+      li {
+        text-wrap: pretty;
       }
 
-      .middle {
-        top: 50%;
-        transform: translateY(-50%);
+      .skip-link {
+        position: fixed;
+        z-index: 20;
+        top: 12px;
+        left: 12px;
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        padding: 0 16px;
+        background: var(--white);
+        color: var(--ink);
+        transform: translateY(-180%);
+        transition-property: transform;
+        transition-duration: 160ms;
+        transition-timing-function: var(--ease);
       }
 
-      .bottom {
-        bottom: var(--bottom);
+      .skip-link:focus {
+        transform: translateY(0);
       }
 
-      @media (min-width: 700px) {
-        :root {
-          --x: clamp(24px, 4.25vw, 72px);
-          --top: clamp(18px, 2vw, 32px);
-          --bottom: clamp(18px, 2vw, 32px);
-          --type: clamp(74px, 9vw, 132px);
+      .shell {
+        width: min(100%, 1760px);
+        margin-inline: auto;
+        padding-inline: var(--gutter);
+      }
+
+      .shell > * {
+        min-width: 0;
+      }
+
+      .site-header {
+        position: absolute;
+        z-index: 10;
+        top: 0;
+        left: 0;
+        width: 100%;
+      }
+
+      .site-header__inner {
+        min-height: 88px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+      }
+
+      .site-name,
+      .site-nav a {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        font-size: 12px;
+        line-height: 1;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        transition-property: color, scale;
+        transition-duration: 160ms;
+        transition-timing-function: var(--ease);
+      }
+
+      .site-name {
+        font-weight: 600;
+      }
+
+      .site-nav {
+        display: flex;
+        align-items: center;
+        gap: clamp(12px, 2vw, 32px);
+      }
+
+      .site-nav a {
+        color: var(--muted-dark);
+      }
+
+      .site-name:active,
+      .site-nav a:active,
+      .c-card:active,
+      .inquiry-link:active {
+        scale: 0.96;
+      }
+
+      .hero {
+        min-height: 100vh;
+        min-height: 100svh;
+        display: flex;
+        align-items: flex-end;
+        padding-top: 132px;
+        padding-bottom: clamp(42px, 7vw, 96px);
+        background: var(--dark);
+      }
+
+      .hero__layout {
+        width: 100%;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: clamp(58px, 9vw, 136px);
+      }
+
+      .project-tag {
+        width: fit-content;
+        font-size: clamp(17px, 2vw, 30px);
+        font-weight: 600;
+        line-height: 0.98;
+        letter-spacing: -0.04em;
+      }
+
+      .project-tag span {
+        display: block;
+      }
+
+      .hero__statement {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: clamp(28px, 4vw, 58px);
+      }
+
+      .hero h1 {
+        max-width: 1200px;
+        font-size: clamp(52px, 8.8vw, 152px);
+        font-weight: 500;
+        line-height: 0.87;
+        letter-spacing: -0.065em;
+      }
+
+      .hero__copy {
+        max-width: 690px;
+        font-size: clamp(19px, 2.2vw, 32px);
+        line-height: 1.08;
+        letter-spacing: -0.035em;
+      }
+
+      .light-section {
+        background: var(--light);
+        color: var(--ink);
+      }
+
+      .section {
+        padding-block: var(--section-y);
+      }
+
+      .section-label {
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+
+      .system-intro {
+        display: grid;
+        gap: clamp(56px, 9vw, 148px);
+      }
+
+      .system-intro__lead {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 32px;
+      }
+
+      .system-intro h2,
+      .process h2,
+      .collections h2,
+      .inquiry h2 {
+        max-width: 1180px;
+        font-size: clamp(42px, 7vw, 118px);
+        font-weight: 500;
+        line-height: 0.92;
+        letter-spacing: -0.055em;
+      }
+
+      .system-grid {
+        display: grid;
+        grid-template-columns: repeat(1, minmax(0, 1fr));
+        border-top: 1px solid var(--hairline-light);
+      }
+
+      .system-item {
+        min-height: 220px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 56px;
+        padding: 24px 0 30px;
+        border-bottom: 1px solid var(--hairline-light);
+      }
+
+      .system-item__number,
+      .step__number {
+        font-size: 12px;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .system-item p {
+        max-width: 31ch;
+        font-size: clamp(20px, 2.1vw, 30px);
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+      }
+
+      .boundary {
+        background: var(--dark);
+        color: var(--white);
+      }
+
+      .boundary__header {
+        display: grid;
+        gap: 30px;
+        margin-bottom: clamp(86px, 13vw, 180px);
+      }
+
+      .boundary h2 {
+        max-width: 1320px;
+        font-size: clamp(50px, 8.7vw, 146px);
+        font-weight: 500;
+        line-height: 0.86;
+        letter-spacing: -0.065em;
+      }
+
+      .boundary-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        border-top: 1px solid var(--hairline-dark);
+      }
+
+      .boundary-card {
+        min-height: clamp(330px, 42vw, 590px);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 64px;
+        padding: 28px 0 36px;
+        border-bottom: 1px solid var(--hairline-dark);
+      }
+
+      .boundary-card h3 {
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .boundary-card p {
+        max-width: 30ch;
+        font-size: clamp(24px, 3.1vw, 48px);
+        line-height: 1.02;
+        letter-spacing: -0.04em;
+      }
+
+      .reference-note {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 28px;
+        padding-top: clamp(72px, 10vw, 140px);
+      }
+
+      .reference-note p {
+        max-width: 940px;
+        font-size: clamp(24px, 3.5vw, 52px);
+        line-height: 1.02;
+        letter-spacing: -0.045em;
+      }
+
+      .process {
+        display: grid;
+        gap: clamp(76px, 11vw, 160px);
+      }
+
+      .process__header {
+        display: grid;
+        gap: 30px;
+      }
+
+      .steps {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        border-top: 1px solid var(--hairline-light);
+      }
+
+      .step {
+        min-height: 270px;
+        display: grid;
+        grid-template-columns: 52px minmax(0, 1fr);
+        align-content: space-between;
+        gap: 36px 16px;
+        padding: 24px 0 32px;
+        border-bottom: 1px solid var(--hairline-light);
+      }
+
+      .step h3 {
+        max-width: 22ch;
+        font-size: clamp(24px, 3vw, 43px);
+        font-weight: 500;
+        line-height: 1;
+        letter-spacing: -0.04em;
+      }
+
+      .step p {
+        grid-column: 2;
+        max-width: 38ch;
+        color: var(--muted-light);
+        font-size: 16px;
+        line-height: 1.25;
+        letter-spacing: -0.015em;
+      }
+
+      .collections {
+        background: var(--dark);
+        color: var(--white);
+      }
+
+      .collections__header {
+        display: grid;
+        gap: 30px;
+        margin-bottom: clamp(84px, 12vw, 168px);
+      }
+
+      .collections__intro {
+        max-width: 660px;
+        color: var(--muted-dark);
+        font-size: clamp(18px, 2vw, 28px);
+        line-height: 1.12;
+      }
+
+      .c-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        border-top: 1px solid var(--hairline-dark);
+      }
+
+      .c-card {
+        min-height: clamp(310px, 50vw, 520px);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 54px;
+        padding: 22px 0 30px;
+        border-bottom: 1px solid var(--hairline-dark);
+        transition-property: color, background-color, scale;
+        transition-duration: 180ms;
+        transition-timing-function: var(--ease);
+      }
+
+      .c-marker {
+        font-size: clamp(94px, 24vw, 248px);
+        font-weight: 600;
+        line-height: 0.72;
+        letter-spacing: -0.085em;
+      }
+
+      .c-card__footer {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: end;
+        gap: 24px;
+      }
+
+      .c-topic {
+        display: block;
+        margin-bottom: 8px;
+        font-size: clamp(18px, 2vw, 28px);
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: -0.02em;
+      }
+
+      .c-description {
+        display: block;
+        max-width: 36ch;
+        color: var(--muted-dark);
+        font-size: 14px;
+        line-height: 1.2;
+      }
+
+      .c-arrow {
+        min-width: 44px;
+        min-height: 44px;
+        display: grid;
+        place-items: center;
+        font-size: 28px;
+        line-height: 1;
+      }
+
+      .inquiry {
+        display: grid;
+        gap: clamp(68px, 11vw, 150px);
+      }
+
+      .inquiry__header {
+        display: grid;
+        gap: 30px;
+      }
+
+      .inquiry__footer {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 36px;
+        align-items: end;
+      }
+
+      .inquiry__note {
+        max-width: 590px;
+        color: var(--muted-light);
+        font-size: clamp(16px, 1.7vw, 23px);
+        line-height: 1.18;
+      }
+
+      .inquiry__note p + p {
+        margin-top: 0.8em;
+      }
+
+      .inquiry-link {
+        min-height: 60px;
+        width: fit-content;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 22px;
+        background: var(--ink);
+        color: var(--white);
+        box-shadow:
+          0 0 0 1px rgba(0, 0, 0, 0.08),
+          0 1px 2px -1px rgba(0, 0, 0, 0.08),
+          0 2px 4px rgba(0, 0, 0, 0.05);
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        transition-property: background-color, color, box-shadow, scale;
+        transition-duration: 160ms;
+        transition-timing-function: var(--ease);
+      }
+
+      .site-footer {
+        background: var(--light);
+        color: var(--ink);
+      }
+
+      .site-footer__inner {
+        min-height: 108px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        border-top: 1px solid var(--hairline-light);
+        color: var(--muted-light);
+        font-size: 11px;
+        line-height: 1;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      @media (hover: hover) {
+        .site-nav a:hover {
+          color: var(--white);
+        }
+
+        .c-card:hover {
+          background: var(--white);
+          color: var(--ink);
+        }
+
+        .c-card:hover .c-description {
+          color: var(--muted-light);
+        }
+
+        .inquiry-link:hover {
+          background: #242424;
+          box-shadow:
+            0 0 0 1px rgba(0, 0, 0, 0.12),
+            0 1px 2px -1px rgba(0, 0, 0, 0.1),
+            0 3px 7px rgba(0, 0, 0, 0.08);
+        }
+      }
+
+      @media (min-width: 720px) {
+        .hero__statement,
+        .system-intro__lead,
+        .process__header,
+        .collections__header,
+        .inquiry__header,
+        .reference-note {
+          grid-template-columns: minmax(150px, 0.35fr) minmax(0, 1fr);
+        }
+
+        .hero__statement h1,
+        .hero__statement .hero__copy,
+        .system-intro__lead h2,
+        .process__header h2,
+        .collections__header h2,
+        .collections__header .collections__intro,
+        .inquiry__header h2,
+        .reference-note p {
+          grid-column: 2;
+        }
+
+        .system-grid,
+        .steps {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .system-item:nth-child(odd),
+        .step:nth-child(odd) {
+          padding-right: clamp(28px, 4vw, 68px);
+          border-right: 1px solid var(--hairline-light);
+        }
+
+        .system-item:nth-child(even),
+        .step:nth-child(even) {
+          padding-left: clamp(28px, 4vw, 68px);
+        }
+
+        .boundary-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .boundary-card:first-child {
+          padding-right: clamp(28px, 4vw, 68px);
+          border-right: 1px solid var(--hairline-dark);
+        }
+
+        .boundary-card:last-child {
+          padding-left: clamp(28px, 4vw, 68px);
+        }
+
+        .inquiry__footer {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+      }
+
+      @media (min-width: 1020px) {
+        .site-header__inner {
+          min-height: 104px;
+        }
+
+        .hero {
+          padding-top: 154px;
+        }
+
+        .hero__layout {
+          grid-template-columns: minmax(220px, 0.35fr) minmax(0, 1fr);
+        }
+
+        .hero__statement {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .hero__statement h1,
+        .hero__statement .hero__copy {
+          grid-column: 1;
+        }
+
+        .hero h1 {
+          font-size: clamp(52px, 7.6vw, 136px);
+        }
+
+        .project-tag {
+          align-self: start;
+        }
+
+        .system-grid {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+
+        .system-item,
+        .system-item:nth-child(odd),
+        .system-item:nth-child(even) {
+          padding-inline: clamp(24px, 3vw, 52px);
+          border-right: 1px solid var(--hairline-light);
+        }
+
+        .system-item:first-child {
+          padding-left: 0;
+        }
+
+        .system-item:last-child {
+          padding-right: 0;
+          border-right: 0;
+        }
+
+        .c-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .c-card {
+          padding-inline: clamp(24px, 3vw, 52px);
+          border-right: 1px solid var(--hairline-dark);
+        }
+
+        .c-card:nth-child(odd) {
+          padding-left: 0;
+        }
+
+        .c-card:nth-child(even) {
+          padding-right: 0;
+          border-right: 0;
+        }
+
+        .c-card:last-child {
+          grid-column: 1 / -1;
+          min-height: 440px;
+          padding-right: 0;
+          border-right: 0;
+        }
+      }
+
+      @media (max-width: 580px) {
+        .site-nav a:first-child {
+          display: none;
+        }
+
+        .site-name,
+        .site-nav a {
+          font-size: 10px;
+        }
+
+        .hero h1 {
+          max-width: 10ch;
+        }
+
+        .site-footer__inner {
+          align-items: flex-start;
+          flex-direction: column;
+          justify-content: center;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+
+        *,
+        *::before,
+        *::after {
+          transition-duration: 0.01ms !important;
+          transition-delay: 0ms !important;
         }
       }
     </style>
   </head>
   <body>
-    <main aria-label="LIREAUTOUR recipe channels">
-      <a class="top left" href="https://c1.lireautour.ru/" aria-label="C1">C1</a>
-      <a class="top right" href="https://c2.lireautour.ru/" aria-label="C2">C2</a>
-      <a class="middle left" href="https://c3.lireautour.ru/" aria-label="C3">C3</a>
-      <a class="middle right" href="https://c4.lireautour.ru/" aria-label="C4">C4</a>
-      <a class="bottom left" href="https://c5.lireautour.ru/" aria-label="C5">C5</a>
-      <a class="bottom right" href="https://c6.lireautour.ru/" aria-label="C6">C6</a>
-    </main>
-    <script>
-      const setVisibleViewportHeight = () => {
-        const viewport = window.visualViewport;
-        const height = viewport ? viewport.height : window.innerHeight;
-        document.documentElement.style.setProperty("--viewport-height", `${height}px`);
-      };
+    <a class="skip-link" href="#content">К содержанию</a>
 
-      setVisibleViewportHeight();
-      window.addEventListener("resize", setVisibleViewportHeight);
-      window.visualViewport?.addEventListener("resize", setVisibleViewportHeight);
-      window.visualViewport?.addEventListener("scroll", setVisibleViewportHeight);
-    </script>
+    <header class="site-header">
+      <div class="site-header__inner shell">
+        <a class="site-name" href="#top" aria-label="LIREAUTOUR, в начало страницы">LIREAUTOUR</a>
+        <nav class="site-nav" aria-label="Основная навигация">
+          <a href="#system">Система</a>
+          <a href="#collections">Коллекции</a>
+          <a href="#inquiry">Запрос</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="content">
+      <section class="hero" id="top" aria-labelledby="hero-title">
+        <div class="hero__layout shell">
+          <p class="project-tag">
+            <span>LIREAUTOURDUMONDE</span>
+            <span>commercial photography project</span>
+          </p>
+          <div class="hero__statement">
+            <h1 id="hero-title">Фотография как точная производ&shy;ственная система.</h1>
+            <p class="hero__copy">
+              Коммерческие изображения архитектуры, индустрии, пространств и объектов — от подготовки съёмки до технически выверенного постпродакшна.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section light-section" id="system" aria-labelledby="system-title">
+        <div class="system-intro shell">
+          <div class="system-intro__lead">
+            <p class="section-label">Инфраструктура</p>
+            <h2 id="system-title">Не набор кадров, а связанная работа изображения.</h2>
+          </div>
+
+          <div class="system-grid">
+            <article class="system-item">
+              <span class="system-item__number">01</span>
+              <p>Точное воспроизведение света, цвета и геометрической структуры объекта.</p>
+            </article>
+            <article class="system-item">
+              <span class="system-item__number">02</span>
+              <p>Съёмка, постпродакшн, управление материалом и техническая выдача работают как одна система.</p>
+            </article>
+            <article class="system-item">
+              <span class="system-item__number">03</span>
+              <p>Каждый итоговый кадр проходит авторский отбор и подготовку — необработанный материал не является готовым продуктом.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section boundary" id="limits" aria-labelledby="boundary-title">
+        <div class="shell">
+          <div class="boundary__header">
+            <p class="section-label">Граница производства</p>
+            <h2 id="boundary-title">Съёмка определяет, что возможно после неё.</h2>
+          </div>
+
+          <div class="boundary-grid">
+            <article class="boundary-card">
+              <h3>До и во время съёмки</h3>
+              <p>Ракурс, свет, доступ к объекту, постановка и производственный масштаб формируют исходную реальность кадра.</p>
+            </article>
+            <article class="boundary-card">
+              <h3>После съёмки</h3>
+              <p>Цвет, свет и геометрия уточняются в пределах записанного материала. Постпродакшн не создаёт отсутствовавшее производство.</p>
+            </article>
+          </div>
+
+          <aside class="reference-note" aria-labelledby="reference-title">
+            <p class="section-label" id="reference-title">О референсах</p>
+            <p>Референс показывает не только визуальный результат, но и производство за ним. Повторить результат без сопоставимого масштаба подготовки невозможно.</p>
+          </aside>
+        </div>
+      </section>
+
+      <section class="section light-section" id="process" aria-labelledby="process-title">
+        <div class="process shell">
+          <div class="process__header">
+            <p class="section-label">Процесс</p>
+            <h2 id="process-title">Последовательность, в которой качество можно контролировать.</h2>
+          </div>
+
+          <div class="steps">
+            <article class="step">
+              <span class="step__number">01</span>
+              <h3>Контекст и задача</h3>
+              <p>Объект, назначение изображений, сроки, доступ, логистика и реальный производственный уровень референсов.</p>
+            </article>
+            <article class="step">
+              <span class="step__number">02</span>
+              <h3>Производство</h3>
+              <p>Планирование и съёмка с приоритетом точной перспективы, света, цвета и структуры.</p>
+            </article>
+            <article class="step">
+              <span class="step__number">03</span>
+              <h3>Постпродакшн</h3>
+              <p>Отбор, цвет, локальная работа со светом, геометрическая коррекция и техническая проверка каждого кадра.</p>
+            </article>
+            <article class="step">
+              <span class="step__number">04</span>
+              <h3>Выдача</h3>
+              <p>Подготовленные финальные изображения в согласованной структуре для конкретных каналов использования.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section collections" id="collections" aria-labelledby="collections-title">
+        <div class="shell">
+          <div class="collections__header">
+            <p class="section-label">C1—C5</p>
+            <h2 id="collections-title">Пять тематических входов в практику.</h2>
+            <p class="collections__intro">Каждая C-страница собирает релевантные кадры в отдельную профессиональную тему.</p>
+          </div>
+
+          <nav class="c-grid" aria-label="Тематические коллекции">
+            <a class="c-card" href="https://c1.lireautour.ru/" aria-label="C1 — Interiors">
+              <span class="c-marker">C1</span>
+              <span class="c-card__footer">
+                <span>
+                  <strong class="c-topic">INTERIORS</strong>
+                  <span class="c-description">Интерьеры, материалы, свет и пространственные связи.</span>
+                </span>
+                <span class="c-arrow" aria-hidden="true">↗</span>
+              </span>
+            </a>
+            <a class="c-card" href="https://c2.lireautour.ru/" aria-label="C2 — Architecture">
+              <span class="c-marker">C2</span>
+              <span class="c-card__footer">
+                <span>
+                  <strong class="c-topic">ARCHITECTURE</strong>
+                  <span class="c-description">Архитектура, фасады, масштаб и точная перспектива.</span>
+                </span>
+                <span class="c-arrow" aria-hidden="true">↗</span>
+              </span>
+            </a>
+            <a class="c-card" href="https://c3.lireautour.ru/" aria-label="C3 — Industrial">
+              <span class="c-marker">C3</span>
+              <span class="c-card__footer">
+                <span>
+                  <strong class="c-topic">INDUSTRIAL</strong>
+                  <span class="c-description">Промышленная среда, инфраструктура и производственные системы.</span>
+                </span>
+                <span class="c-arrow" aria-hidden="true">↗</span>
+              </span>
+            </a>
+            <a class="c-card" href="https://c4.lireautour.ru/" aria-label="C4 — Hospitality">
+              <span class="c-marker">C4</span>
+              <span class="c-card__footer">
+                <span>
+                  <strong class="c-topic">HOSPITALITY</strong>
+                  <span class="c-description">Отели, рестораны и пространства клиентского опыта.</span>
+                </span>
+                <span class="c-arrow" aria-hidden="true">↗</span>
+              </span>
+            </a>
+            <a class="c-card" href="https://c5.lireautour.ru/" aria-label="C5 — Objects">
+              <span class="c-marker">C5</span>
+              <span class="c-card__footer">
+                <span>
+                  <strong class="c-topic">OBJECTS</strong>
+                  <span class="c-description">Предметы, форма, поверхность и контролируемый свет.</span>
+                </span>
+                <span class="c-arrow" aria-hidden="true">↗</span>
+              </span>
+            </a>
+          </nav>
+        </div>
+      </section>
+
+      <section class="section light-section" id="inquiry" aria-labelledby="inquiry-title">
+        <div class="inquiry shell">
+          <div class="inquiry__header">
+            <p class="section-label">Новый проект</p>
+            <h2 id="inquiry-title">Начать с задачи и условий производства.</h2>
+          </div>
+          <div class="inquiry__footer">
+            <div class="inquiry__note">
+              <p>Состав работ, сроки и формат выдачи согласуются до производства; изменения после съёмки ограничены возможностями постпродакшна.</p>
+              <p>В письме достаточно указать объект, назначение изображений, предполагаемые сроки и приложить референсы.</p>
+            </div>
+            <!-- Inquiry email: edit this single href when the project address changes. -->
+            <a class="inquiry-link" href="mailto:hello@lireautour.ru">Обсудить съёмку</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="site-footer__inner shell">
+        <span>LIREAUTOUR</span>
+        <span>production · post-production · systems</span>
+      </div>
+    </footer>
   </body>
 </html>

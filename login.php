@@ -21,23 +21,18 @@ $next = auth_safe_redirect_target((string) ($_GET['next'] ?? './main.php'));
     <meta name="csrf-token" content="<?= auth_h($csrf) ?>" />
     <title>LIREAUTOUR Login</title>
     <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./auth/styles.css" />
   </head>
   <body>
-    <main class="auth-page"<?= $hasCredentials ? ' data-passkey-conditional' : '' ?>>
-      <section class="auth-card">
-        <p class="overline">admin.lireautour.ru</p>
-        <h1>LIREAUTOUR ADMIN</h1>
-        <?php if ($hasCredentials): ?>
-          <p>Continue with a registered passkey. Face ID, Touch ID, or device passcode stays on your device.</p>
-          <button type="button" class="primary" data-passkey-login>Continue with Face ID / Touch ID</button>
-        <?php else: ?>
-          <p>No passkeys are registered yet. Open setup while registration is enabled.</p>
-          <a class="auth-button primary" href="./auth/setup.php">Open setup</a>
-        <?php endif; ?>
-        <a class="auth-link" href="./auth/recovery.php?next=<?= rawurlencode($next) ?>">Use recovery code</a>
-        <div class="auth-status" data-auth-status></div>
-      </section>
+    <main class="login-minimal"<?= $hasCredentials ? ' data-passkey-auto-login' : '' ?>>
+      <button type="button" class="login-mark"<?= $hasCredentials ? ' data-passkey-login' : '' ?>>
+        <span>LIREAUTOURDUMONDE</span>
+        <span>commercial photography project</span>
+      </button>
+      <nav class="login-links" aria-label="Login links">
+        <a href="./auth/setup.php">setup</a>
+        <a href="./auth/recovery.php?next=<?= rawurlencode($next) ?>">recovery</a>
+      </nav>
+      <div class="login-status" data-auth-status></div>
     </main>
     <script src="./auth/passkey.js" defer></script>
   </body>
