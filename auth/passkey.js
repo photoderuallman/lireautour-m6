@@ -1,13 +1,16 @@
 (() => {
   const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
-  const statusNode = document.querySelector("[data-auth-status]");
+  const script = document.currentScript || document.querySelector("script[data-auth-base]");
+  const authBase = String(script?.dataset.authBase || ".").replace(/\/$/, "");
+  const endpoint = (name) => `${authBase}/${name}.php`;
   let activeLoginController = null;
   let activeLoginMode = "";
 
   const setStatus = (message, tone = "") => {
-    if (!statusNode) return;
-    statusNode.textContent = message;
-    statusNode.dataset.tone = tone;
+    document.querySelectorAll("[data-auth-status]").forEach((statusNode) => {
+      statusNode.textContent = message;
+      statusNode.dataset.tone = tone;
+    });
   };
 
   const b64urlToBuffer = (value) => {
@@ -81,7 +84,7 @@
       signature: bufferToB64url(credential.response.signature),
       userHandle: credential.response.userHandle ? bufferToB64url(credential.response.userHandle) : null
     };
-    const result = await postJson("./auth/login-verify.php", payload);
+    const result = await postJson(endpoint("login-verify"), payload);
     window.location.assign(result.redirect || "./main.php");
   };
 
@@ -105,7 +108,7 @@
     activeLoginMode = useConditional ? "conditional" : "explicit";
 
     try {
-      const options = convertLoginOptions(await postJson("./auth/login-options.php"));
+      const options = convertLoginOptions(await postJson(endpoint("login-options")));
       const request = { publicKey: options.publicKey };
       request.signal = controller.signal;
       if (useConditional) {
@@ -140,7 +143,7 @@
     const formData = new FormData(form);
     try {
       setStatus("Waiting for Face ID / Touch ID...", "");
-      const options = convertCreateOptions(await postJson("./register-options.php", {
+      const options = convertCreateOptions(await postJson(endpoint("register-options"), {
         displayName: String(formData.get("displayName") || ""),
         deviceLabel: String(formData.get("deviceLabel") || "")
       }));
@@ -150,8 +153,8 @@
         attestationObject: bufferToB64url(credential.response.attestationObject),
         transports: credential.response.getTransports ? credential.response.getTransports() : []
       };
-      const result = await postJson("./register-verify.php", payload);
-      window.location.assign(result.redirect || "../main.php");
+      const result = await postJson(endpoint("register-verify"), payload);
+      window.location.assign(result.redirect ? `${result.redirect}#settings` : "../main.php#settings");
     } catch (error) {
       const message = error.message || "";
       if (/already registered|credentials already registered|registered with the relying party/i.test(message)) {
@@ -180,10 +183,4 @@
     beginRegistration(form);
   });
 
-  const autoLogin = document.querySelector("[data-passkey-auto-login]");
-  if (autoLogin) {
-    window.setTimeout(() => {
-      beginLogin(false);
-    }, 250);
-  }
 })();

@@ -1680,6 +1680,7 @@ svg {
   padding: 18px;
 }
 
+.preview-create h2,
 .preview-create h3 {
   margin-top: 4px;
   font-size: 24px;
@@ -1718,6 +1719,55 @@ svg {
   background: rgba(0, 0, 0, 0.05);
   color: var(--ink-dark);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+
+.preview-create-status {
+  min-height: 0;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  color: #656560;
+  font-size: 12px;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition-property: min-height, opacity, transform;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ease);
+}
+
+.preview-create-status.is-visible {
+  min-height: 22px;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.preview-create-status i {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+  animation: preview-status-pulse 900ms ease-in-out infinite alternate;
+}
+
+.preview-create-status[data-tone="success"] {
+  color: #2e7250;
+}
+
+.preview-create-status[data-tone="error"] {
+  color: #9d3933;
+}
+
+.preview-create-status[data-tone="success"] i,
+.preview-create-status[data-tone="error"] i {
+  animation: none;
+}
+
+@keyframes preview-status-pulse {
+  from { opacity: 0.32; transform: scale(0.72); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 .form-actions {
@@ -1768,17 +1818,6 @@ svg {
   display: grid;
   place-items: center;
   color: var(--muted);
-}
-
-.preview-watermark {
-  position: absolute;
-  right: 9px;
-  bottom: 8px;
-  color: #ffffff;
-  font-size: 8px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
 }
 
 .preview-card-copy {
@@ -2446,6 +2485,14 @@ svg {
   padding: max(20px, env(safe-area-inset-top)) 18px max(20px, env(safe-area-inset-bottom));
 }
 
+.login-stack {
+  width: min(100%, 440px);
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
 .login-mark {
   min-width: 44px;
   min-height: 44px;
@@ -2466,6 +2513,51 @@ svg {
 
 .login-mark:active {
   scale: 0.96;
+}
+
+.login-passkey-button {
+  min-width: min(100%, 260px);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: var(--ink-dark);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 2px 8px rgba(0, 0, 0, 0.32);
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition-property: background-color, box-shadow, scale;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease);
+}
+
+.login-passkey-button:hover {
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2), 0 4px 14px rgba(0, 0, 0, 0.42);
+}
+
+.login-passkey-button:active {
+  scale: 0.96;
+}
+
+.login-note {
+  max-width: 340px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.login-note[data-tone="error"] {
+  color: var(--danger);
+}
+
+.login-note code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
 }
 
 .login-mark span:first-child {

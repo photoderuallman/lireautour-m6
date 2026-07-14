@@ -1,0 +1,215 @@
+.auth-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: var(--canvas);
+  padding: max(18px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom));
+}
+
+.auth-card {
+  width: min(100%, 520px);
+  display: grid;
+  gap: 18px;
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-ring);
+  padding: clamp(18px, 4vw, 28px);
+}
+
+.auth-card h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: clamp(42px, 10vw, 72px);
+  font-weight: 600;
+  letter-spacing: -0.065em;
+  line-height: 0.88;
+  text-wrap: balance;
+}
+
+.auth-card p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.overline {
+  color: var(--muted) !important;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.auth-form,
+.auth-form label {
+  display: grid;
+  gap: 8px;
+}
+
+.auth-form {
+  gap: 14px;
+}
+
+.auth-form label {
+  color: var(--muted-strong);
+  font-size: 11px;
+}
+
+.auth-form input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--ink);
+  outline: 0;
+  padding: 0 12px;
+  transition-property: border-color, background-color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease);
+}
+
+.auth-form input:focus {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px rgba(138, 180, 255, 0.13);
+}
+
+.auth-card button,
+.auth-button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-ring);
+  padding: 0 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition-property: background-color, color, box-shadow, scale;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease);
+}
+
+.auth-card button.primary,
+.auth-button.primary {
+  background: var(--ink);
+  color: var(--ink-dark);
+}
+
+.auth-card button:hover,
+.auth-button:hover {
+  box-shadow: var(--shadow-ring-hover);
+}
+
+.auth-card button:active,
+.auth-button:active {
+  scale: 0.96;
+}
+
+.auth-link {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+  transition-property: color, scale;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease);
+}
+
+.auth-link:hover {
+  color: var(--ink);
+}
+
+.auth-link:active {
+  scale: 0.96;
+}
+
+.auth-status {
+  min-height: 20px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.auth-status[data-tone="error"] {
+  color: var(--danger);
+}
+
+.auth-note {
+  font-size: 12px;
+}
+
+.credential-list,
+.recovery-list {
+  display: grid;
+  gap: 8px;
+}
+
+.credential-row {
+  min-height: 68px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-ring);
+  padding: 8px 8px 8px 12px;
+}
+
+.credential-row strong,
+.credential-row small {
+  display: block;
+}
+
+.credential-row strong {
+  font-size: 12px;
+}
+
+.credential-row small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.credential-row button.danger {
+  color: var(--danger);
+}
+
+.recovery-list code {
+  display: block;
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-ring);
+  padding: 10px 12px;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .auth-card {
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    padding-inline: 0;
+  }
+
+  .credential-row {
+    grid-template-columns: 1fr;
+  }
+
+  .credential-row form,
+  .credential-row button {
+    width: 100%;
+  }
+}

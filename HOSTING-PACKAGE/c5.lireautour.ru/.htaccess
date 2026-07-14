@@ -1,0 +1,11 @@
+
+DirectoryIndex public.php
+Options -Indexes
+
+<FilesMatch "^(config\.deploy\.php|lib\.php)$">
+  Require all denied
+</FilesMatch>
+
+RewriteEngine On
+RewriteRule ^$ public.php [L,QSA]
+RewriteRule ^([^/]+)/?$ public.php [L,QSA]

@@ -79,10 +79,8 @@ function auth_config(): array
         'rp_id' => auth_env('AUTH_RP_ID', auth_default_rp_id()),
         'origin' => auth_env('AUTH_ORIGIN', auth_current_origin()),
         'allowed_origins' => [],
-        'registration_enabled' => auth_env_bool('AUTH_REGISTRATION_ENABLED', false),
-        'registration_deadline' => auth_env('AUTH_REGISTRATION_DEADLINE', '2026-07-10T21:00:00+03:00'),
-        'registration_permanently_locked' => auth_env_bool('AUTH_REGISTRATION_PERMANENTLY_LOCKED', false),
-        'setup_password_hash' => auth_env('AUTH_SETUP_PASSWORD_HASH', ''),
+        // Deliberately simple owner setup: one constant password, no deadline or hash ceremony.
+        'setup_password' => auth_env('AUTH_SETUP_PASSWORD', 'lireautour'),
         'session_idle_seconds' => (int) auth_env('AUTH_SESSION_IDLE_SECONDS', (string) (30 * 24 * 60 * 60)),
         'session_absolute_seconds' => (int) auth_env('AUTH_SESSION_ABSOLUTE_SECONDS', (string) (30 * 24 * 60 * 60)),
         'challenge_ttl_seconds' => (int) auth_env('AUTH_CHALLENGE_TTL_SECONDS', '300'),

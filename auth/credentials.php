@@ -6,13 +6,14 @@ require_once __DIR__ . '/bootstrap.php';
 auth_require_authenticated();
 
 $csrf = auth_csrf_token();
-$credentials = auth_active_credentials();
+$userId = auth_current_user_id();
+$credentials = $userId ? auth_active_credentials($userId) : [];
 ?><!doctype html>
 <html lang="ru">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f5f5f7" />
+    <meta name="theme-color" content="#080808" />
     <meta name="robots" content="noindex, nofollow" />
     <title>LIREAUTOUR Passkeys</title>
     <link rel="stylesheet" href="../styles.css" />
@@ -43,7 +44,7 @@ $credentials = auth_active_credentials();
         </div>
         <a class="auth-button primary" href="./setup.php">Register another passkey</a>
         <a class="auth-link" href="./recovery-codes.php">Recovery codes</a>
-        <a class="auth-link" href="../main.php">Back to admin</a>
+        <a class="auth-link" href="../main.php#settings">Back to admin security</a>
       </section>
     </main>
   </body>

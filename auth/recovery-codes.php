@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f5f5f7" />
+    <meta name="theme-color" content="#080808" />
     <meta name="robots" content="noindex, nofollow" />
     <title>LIREAUTOUR Recovery Codes</title>
     <link rel="stylesheet" href="../styles.css" />
@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <button type="submit" class="primary">Generate new recovery codes</button>
           </form>
         <?php endif; ?>
-        <a class="auth-link" href="./credentials.php">Back to passkeys</a>
+        <a class="auth-link" href="../main.php#settings">Back to admin security</a>
       </section>
     </main>
   </body>

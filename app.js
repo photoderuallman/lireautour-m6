@@ -44,6 +44,9 @@
     pickerSelection: new Set(),
     pitchModalOpen: false,
     previewFormOpen: false,
+    previewCreating: false,
+    previewStage: "",
+    previewStageTone: "",
     uploadActive: false,
     uploadProgress: 0
   };
@@ -88,6 +91,16 @@
     return normalizeText(value)
       .replace(/[^a-z0-9-]+/g, "-")
       .replace(/^-+|-+$/g, "");
+  }
+
+  function previewName(value) {
+    const cleaned = String(value || "")
+      .trim()
+      .replace(/\s+/gu, "_")
+      .replace(/[^\p{L}\p{N}_-]+/gu, "")
+      .replace(/_+/g, "_")
+      .replace(/^[_-]+|[_-]+$/g, "");
+    return cleaned || "Preview";
   }
 
   function dateLabel(value, fallback = "No expiry") {
@@ -150,20 +163,18 @@
       return {
         id,
         label: id.toUpperCase(),
-        topic: profile.topic || C_TOPICS[id],
+        topic: C_TOPICS[id],
         published: Boolean(profile.published),
         description: profile.description || "",
-        featuredClientIds: [...(profile.featuredClientIds || [])],
         shotIds: [...(profile.shotIds || [])]
       };
     });
 
     normalized.pitches = normalized.pitches.map((pitch) => ({
       ...pitch,
-      topic: pitch.topic || C_TOPICS[pitch.parentC],
+      topic: C_TOPICS[pitch.parentC],
       slug: slugify(pitch.slug),
       description: pitch.description || "",
-      featuredClientIds: [...(pitch.featuredClientIds || [])],
       shotIds: [...(pitch.shotIds || [])]
     }));
 
@@ -173,7 +184,6 @@
       shotIds: [...(preview.shotIds || [])],
       published: preview.published !== false,
       revoked: Boolean(preview.revoked),
-      watermarkLabel: preview.watermarkLabel || "LIREAUTOURDUMONDE",
       allowDownload: Boolean(preview.allowDownload)
     }));
     return normalized;
@@ -189,22 +199,18 @@
     if (route.page === "c") {
       return {
         id: value.id,
-        topic: value.topic || "",
         published: Boolean(value.published),
         description: value.description || "",
-        featuredClientIds: [...(value.featuredClientIds || [])],
         shotIds: [...(value.shotIds || [])]
       };
     }
     if (route.page === "pitch") {
       return {
         id: value.id,
-        topic: value.topic || "",
         published: Boolean(value.published),
         allowLireautourRootLink: Boolean(value.allowLireautourRootLink),
         allowCRootLink: Boolean(value.allowCRootLink),
         description: value.description || "",
-        featuredClientIds: [...(value.featuredClientIds || [])],
         shotIds: [...(value.shotIds || [])]
       };
     }
@@ -214,7 +220,6 @@
         clientName: value.clientName || "",
         published: Boolean(value.published),
         expiresAt: value.expiresAt || "",
-        watermarkLabel: value.watermarkLabel || "LIREAUTOURDUMONDE",
         allowDownload: Boolean(value.allowDownload),
         shotIds: [...(value.shotIds || [])]
       };
@@ -328,22 +333,6 @@
     return pages;
   }
 
-  function clientsInSequence(shotIds) {
-    const shots = shotMap();
-    const clients = clientMap();
-    const seen = new Set();
-    const result = [];
-    shotIds.forEach((id) => {
-      const shot = shots.get(id);
-      const client = clients.get(shot?.clientId);
-      if (client && !seen.has(client.id)) {
-        seen.add(client.id);
-        result.push(client);
-      }
-    });
-    return result;
-  }
-
   function publicCUrl(cId) {
     return `https://${cId}.lireautour.ru/`;
   }
@@ -353,7 +342,7 @@
   }
 
   function publicPreviewUrl(preview) {
-    return preview.publicUrl || `https://preview.lireautour.ru/${encodeURIComponent(preview.publicToken || preview.token || "")}`;
+    return preview.publicUrl || `https://lireautour.ru/${encodeURIComponent(preview.token || "")}`;
   }
 
   function currentTitle() {
@@ -459,7 +448,7 @@
         <div class="topbar-title">
           <button type="button" class="icon-button menu-button" data-action="toggle-nav" aria-label="Open navigation">${icons.menu}</button>
           ${back}
-          <div><p>${route.page === "pitch" ? escapeHtml(draft?.slug || "") : route.page === "preview" ? "CLIENT MATERIALS" : "WORKSPACE"}</p><h1>${escapeHtml(currentTitle())}</h1></div>
+          <div><h1>${escapeHtml(currentTitle())}</h1></div>
         </div>
         <div class="topbar-actions">${actions}</div>
       </header>
@@ -472,16 +461,8 @@
       .slice(0, 3);
     const bank = bankShots();
     const assigned = bank.filter((shot) => pageUsage(shot.id).length > 0).length;
-    const identity = state.session?.identity ? `, ${state.session.identity.split(" ")[0]}` : "";
-
     return `
       <section class="page overview-page">
-        <header class="overview-hero">
-          <p class="eyebrow">PHOTOGRAPHY-TECH INFRASTRUCTURE</p>
-          <h2>Everything in its place${escapeHtml(identity)}.</h2>
-          <p>Photos, client links, C pages and protected material previews—one deliberate operating surface.</p>
-        </header>
-
         <div class="quick-actions" aria-label="Quick actions">
           <button type="button" class="quick-action quick-action-primary" data-action="toggle-preview-form">
             <span class="quick-action-icon">${icons.previews}</span>
@@ -496,7 +477,7 @@
         </div>
 
         <section class="overview-section">
-          <div class="section-heading"><div><p class="eyebrow">SYSTEM</p><h3>Current material</h3></div></div>
+          <div class="section-heading"><div><h2>Current material</h2></div></div>
           <div class="metric-line">
             <article><strong class="tabular">${bank.length}</strong><span>photos</span></article>
             <article><strong class="tabular">${assigned}</strong><span>in use</span></article>
@@ -507,7 +488,7 @@
 
         <div class="overview-columns">
           <section class="overview-section">
-            <div class="section-heading"><div><p class="eyebrow">COLLECTIONS</p><h3>C pages</h3></div></div>
+            <div class="section-heading"><div><h2>C pages</h2></div></div>
             <div class="flat-list">
               ${state.cProfiles.map((profile) => `
                 <button type="button" class="flat-row" data-route="c/${profile.id}">
@@ -520,7 +501,7 @@
           </section>
 
           <section class="overview-section">
-            <div class="section-heading"><div><p class="eyebrow">DELIVERY</p><h3>Recent previews</h3></div><button type="button" class="text-button" data-route="previews">View all</button></div>
+            <div class="section-heading"><div><h2>Recent previews</h2></div><button type="button" class="text-button" data-route="previews">View all</button></div>
             <div class="flat-list">
               ${recentPreviews.length ? recentPreviews.map((preview) => renderPreviewRow(preview)).join("") : renderEmptyRow("No previews yet", "Create one with a client name and a Yandex Disk link.")}
             </div>
@@ -546,7 +527,6 @@
     return `
       <section class="page frames-page">
         <header class="page-intro">
-          <div><p class="eyebrow">PHOTO BANK</p><h2>One source of truth.</h2><p>Assign a client once, then compose C pages, pitches and previews without duplicating files.</p></div>
           <label class="search-field"><span class="sr-only">Search photos</span><input type="search" value="${escapeHtml(ui.frameFilter)}" placeholder="Search filename, client or usage" data-filter="frames" /></label>
         </header>
 
@@ -584,7 +564,6 @@
     return `
       <section class="page clients-page">
         <header class="page-intro compact-intro">
-          <div><p class="eyebrow">CLIENT BANK</p><h2>Names stay consistent.</h2><p>A client can be linked to photos, featured on C pages and used to start a protected preview.</p></div>
           <form class="inline-create" data-form="add-client">
             <label><span class="sr-only">Client name</span><input name="name" placeholder="New client name" autocomplete="off" required /></label>
             <button class="button primary-button" type="submit">${icons.add} Add client</button>
@@ -601,7 +580,7 @@
                 <strong>${escapeHtml(client.name)}</strong>
                 <span class="tabular">${shots.length}</span>
                 <span class="tabular">${surfaces.size}</span>
-                <div class="row-actions"><button type="button" class="text-button" data-action="start-client-preview" data-client-name="${escapeHtml(client.name)}">Create preview</button><button type="button" class="icon-button danger-icon" data-action="delete-client" data-id="${escapeHtml(client.id)}" aria-label="Delete ${escapeHtml(client.name)}">${icons.close}</button></div>
+                <div class="row-actions"><button type="button" class="icon-button danger-icon" data-action="delete-client" data-id="${escapeHtml(client.id)}" aria-label="Delete ${escapeHtml(client.name)}">${icons.close}</button></div>
               </div>
             `;
           }).join("") : `<div class="empty-row"><strong>No clients yet</strong><span>Add the first name above.</span></div>`}
@@ -614,7 +593,6 @@
   function renderCEditor() {
     if (!draft) return `<section class="page"><div class="large-empty"><h3>Collection not found</h3></div></section>`;
     const isPitch = route.page === "pitch";
-    const linkedClients = clientsInSequence(draft.shotIds || []);
     const pitches = state.pitches.filter((pitch) => pitch.parentC === route.cId);
 
     return `
@@ -622,22 +600,15 @@
         <div class="editor-grid">
           <div class="editor-main">
             <section class="editor-section statement-section">
-              <div class="section-heading"><div><p class="eyebrow">${isPitch ? "INDEPENDENT PITCH COPY" : "COLLECTION STATEMENT"}</p><h2>${isPitch ? "Same pattern. Its own decisions." : "Set the point of view."}</h2></div></div>
+              <div class="section-heading"><div><h2>Description</h2></div></div>
               <div class="field-grid">
-                <label class="field"><span>Topic</span><input type="text" value="${escapeHtml(draft.topic || "")}" data-draft-field="topic" maxlength="48" /></label>
                 <label class="field field-wide"><span>Description</span><textarea rows="4" data-draft-field="description" placeholder="Describe what belongs in this collection.">${escapeHtml(draft.description || "")}</textarea></label>
-              </div>
-              <div class="field-group">
-                <span class="field-label">Featured clients <small>up to five from this sequence</small></span>
-                <div class="choice-list">
-                  ${linkedClients.length ? linkedClients.map((client) => `<label class="choice-chip"><input type="checkbox" value="${escapeHtml(client.id)}" data-featured-client${(draft.featuredClientIds || []).includes(client.id) ? " checked" : ""} /><span>${escapeHtml(client.name)}</span></label>`).join("") : `<p class="muted-copy">Assign client names to photos to feature them here.</p>`}
-                </div>
               </div>
             </section>
 
             <section class="editor-section sequence-section">
               <div class="section-heading">
-                <div><p class="eyebrow">SEQUENCE</p><h3>${(draft.shotIds || []).length} photos</h3></div>
+                <div><h2>Photos <span class="tabular">${(draft.shotIds || []).length}</span></h2></div>
                 <button type="button" class="button ghost-button" data-action="open-picker">${icons.add} Add from bank</button>
               </div>
               ${renderSequence(draft.shotIds || [])}
@@ -649,15 +620,15 @@
           <aside class="editor-aside">
             ${renderPageMiniature(draft, isPitch)}
             <section class="aside-block">
-              <p class="eyebrow">ACCESS</p>
-              <label class="switch-row"><span><strong>Page available</strong><small>Saved changes update the page immediately.</small></span><input type="checkbox" data-draft-field="published"${draft.published ? " checked" : ""} /><i></i></label>
+              <h3>Access</h3>
+              <label class="switch-row"><span><strong>Page available</strong></span><input type="checkbox" data-draft-field="published"${draft.published ? " checked" : ""} /><i></i></label>
               ${isPitch ? `
-                <label class="switch-row"><span><strong>Link to C root</strong><small>Let viewers return to ${route.cId.toUpperCase()}.</small></span><input type="checkbox" data-draft-field="allowCRootLink"${draft.allowCRootLink ? " checked" : ""} /><i></i></label>
-                <label class="switch-row"><span><strong>Link to LIREAUTOUR</strong><small>Show the commercial project root.</small></span><input type="checkbox" data-draft-field="allowLireautourRootLink"${draft.allowLireautourRootLink ? " checked" : ""} /><i></i></label>
+                <label class="switch-row"><span><strong>Link to ${route.cId.toUpperCase()}</strong></span><input type="checkbox" data-draft-field="allowCRootLink"${draft.allowCRootLink ? " checked" : ""} /><i></i></label>
+                <label class="switch-row"><span><strong>Link to LIREAUTOUR</strong></span><input type="checkbox" data-draft-field="allowLireautourRootLink"${draft.allowLireautourRootLink ? " checked" : ""} /><i></i></label>
               ` : ""}
             </section>
             <section class="aside-block link-block">
-              <p class="eyebrow">PUBLIC LINK</p>
+              <h3>Public link</h3>
               <p>${escapeHtml(isPitch ? publicPitchUrl(draft) : publicCUrl(route.cId))}</p>
               <button type="button" class="text-button" data-action="copy-page-link">${icons.copy} Copy address</button>
             </section>
@@ -701,8 +672,7 @@
   function renderPitchSection(pitches) {
     return `
       <section class="editor-section pitch-section">
-        <div class="section-heading"><div><p class="eyebrow">PITCHES FROM ${route.cId.toUpperCase()}</p><h3>Client-specific copies</h3></div><button type="button" class="button ghost-button" data-action="new-pitch">${icons.add} New pitch</button></div>
-        <p class="section-copy">A new pitch starts as an exact copy of this C—topic, text, clients and full photo order—then becomes independent.</p>
+        <div class="section-heading"><div><h2>Pitches</h2></div><button type="button" class="button ghost-button" data-action="new-pitch">${icons.add} New pitch</button></div>
         <div class="flat-list pitch-list">
           ${pitches.length ? pitches.map((pitch) => `
             <button type="button" class="flat-row" data-route="c/${route.cId}/pitch/${encodeURIComponent(pitch.id)}">
@@ -721,7 +691,7 @@
     const sample = (entity.shotIds || []).slice(0, 3).map((id) => shots.get(id)).filter(Boolean);
     return `
       <figure class="page-miniature">
-        <div class="miniature-head"><strong>${route.cId.toUpperCase()}</strong><span>${escapeHtml(entity.topic || "")}</span></div>
+        <div class="miniature-head"><strong>${route.cId.toUpperCase()}</strong></div>
         <p>${escapeHtml(entity.description || "Collection description")}</p>
         <div class="miniature-stream">${sample.length ? sample.map((shot) => `<img src="${escapeHtml(shot.thumbUrl || shot.imageUrl || "")}" alt="" />`).join("") : `<div class="miniature-placeholder"></div><div class="miniature-placeholder"></div>`}</div>
         <figcaption>${isPitch ? "Pitch uses the same public pattern" : "Public pattern"}</figcaption>
@@ -733,9 +703,6 @@
     const sorted = [...state.previews].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
     return `
       <section class="page previews-page">
-        <header class="page-intro compact-intro">
-          <div><p class="eyebrow">CLIENT MATERIALS</p><h2>Protected, clear, temporary.</h2><p>Create a private mini-landing from a Yandex Disk folder. The source address stays inside admin.</p></div>
-        </header>
         ${ui.previewFormOpen ? renderInlinePreviewForm() : ""}
         <div class="preview-list">
           ${sorted.length ? sorted.map((preview) => renderPreviewCard(preview)).join("") : `<div class="large-empty"><span>${icons.previews}</span><h3>No previews yet</h3><p>Client name and Yandex Disk link are all you need.</p><button type="button" class="button primary-button" data-action="toggle-preview-form">${icons.add} New preview</button></div>`}
@@ -747,12 +714,28 @@
   function renderInlinePreviewForm(prefill = "") {
     return `
       <form class="preview-create" data-form="create-preview">
-        <div><p class="eyebrow">FAST TRACK</p><h3>Create a preview</h3><p>The server imports protected derivatives; the original Yandex folder is never shown to the client.</p></div>
+        <div><h2>Create preview</h2></div>
         <label class="field"><span>Client name</span><input name="clientName" value="${escapeHtml(prefill)}" placeholder="Sminex" autocomplete="organization" required /></label>
         <label class="field"><span>Public Yandex Disk folder</span><input type="url" name="sourceUrl" placeholder="https://disk.yandex.ru/d/..." inputmode="url" required /></label>
-        <div class="form-actions"><button type="button" class="button ghost-button" data-action="toggle-preview-form">Cancel</button><button type="submit" class="button primary-button">Create preview ${icons.arrow}</button></div>
+        ${renderPreviewProgress()}
+        <div class="form-actions"><button type="button" class="button ghost-button" data-action="toggle-preview-form"${ui.previewCreating ? " disabled" : ""}>Cancel</button><button type="submit" class="button primary-button"${ui.previewCreating ? " disabled" : ""}>Create preview ${icons.arrow}</button></div>
       </form>
     `;
+  }
+
+  function renderPreviewProgress() {
+    return `<div class="preview-create-status${ui.previewStage ? " is-visible" : ""}" data-tone="${escapeHtml(ui.previewStageTone)}" role="status" aria-live="polite"><i></i><span>${escapeHtml(ui.previewStage)}</span></div>`;
+  }
+
+  function setPreviewProgress(message, tone = "") {
+    ui.previewStage = message;
+    ui.previewStageTone = tone;
+    app.querySelectorAll(".preview-create-status").forEach((node) => {
+      node.classList.toggle("is-visible", Boolean(message));
+      node.dataset.tone = tone;
+      const label = node.querySelector("span");
+      if (label) label.textContent = message;
+    });
   }
 
   function renderPreviewCreateModal() {
@@ -762,10 +745,11 @@
         <div class="modal-card compact-modal" role="dialog" aria-modal="true" aria-labelledby="preview-create-title">
           <button type="button" class="icon-button modal-close" data-action="toggle-preview-form" aria-label="Close">${icons.close}</button>
           <form class="preview-create modal-form" data-form="create-preview">
-            <div><p class="eyebrow">FAST TRACK</p><h3 id="preview-create-title">Create a preview</h3><p>Only two fields. Protection defaults are already set.</p></div>
-            <label class="field"><span>Client name</span><input name="clientName" value="${escapeHtml(ui.previewClientPrefill || "")}" placeholder="Sminex" autocomplete="organization" required autofocus /></label>
+            <div><h2 id="preview-create-title">Create preview</h2></div>
+            <label class="field"><span>Client name</span><input name="clientName" placeholder="Sminex" autocomplete="organization" required autofocus /></label>
             <label class="field"><span>Public Yandex Disk folder</span><input type="url" name="sourceUrl" placeholder="https://disk.yandex.ru/d/..." inputmode="url" required /></label>
-            <div class="form-actions"><button type="button" class="button ghost-button" data-action="toggle-preview-form">Cancel</button><button type="submit" class="button primary-button">Create preview ${icons.arrow}</button></div>
+            ${renderPreviewProgress()}
+            <div class="form-actions"><button type="button" class="button ghost-button" data-action="toggle-preview-form"${ui.previewCreating ? " disabled" : ""}>Cancel</button><button type="submit" class="button primary-button"${ui.previewCreating ? " disabled" : ""}>Create preview ${icons.arrow}</button></div>
           </form>
         </div>
       </div>
@@ -790,7 +774,6 @@
       <article class="preview-card">
         <button type="button" class="preview-cover" data-route="preview/${encodeURIComponent(preview.id)}">
           ${cover ? `<img src="${escapeHtml(cover.thumbUrl || cover.imageUrl || "")}" alt="" loading="lazy" />` : `<span class="preview-cover-empty">${icons.lock}</span>`}
-          <span class="preview-watermark">LIREAUTOURDUMONDE</span>
         </button>
         <div class="preview-card-copy">
           <div><p class="eyebrow">${revoked ? "ACCESS CLOSED" : "CLIENT PREVIEW"}</p><h3>${escapeHtml(preview.clientName)}</h3></div>
@@ -808,37 +791,35 @@
     return `
       <section class="page editor-page preview-editor">
         <div class="preview-editor-hero">
-          <div><p class="eyebrow">PROTECTED CLIENT MATERIALS</p><h2>${escapeHtml(draft.clientName)}</h2><p>${(draft.shotIds || []).length} imported photos · ${dateLabel(draft.expiresAt)}</p></div>
+          <div><h2>${escapeHtml(draft.clientName)}</h2><p>${(draft.shotIds || []).length} photos · ${dateLabel(draft.expiresAt)}</p></div>
           <div class="preview-link-box"><span>${icons.lock}</span><p>${escapeHtml(link)}</p><button type="button" class="icon-button" data-action="copy-preview-link" aria-label="Copy preview link">${icons.copy}</button></div>
         </div>
 
         <div class="editor-grid">
           <div class="editor-main">
             <section class="editor-section">
-              <div class="section-heading"><div><p class="eyebrow">SOURCE</p><h3>Yandex Disk import</h3></div><button type="button" class="button ghost-button" data-action="sync-preview">${icons.sync} Sync again</button></div>
+              <div class="section-heading"><div><h2>Source</h2></div><button type="button" class="button ghost-button" data-action="sync-preview">${icons.sync} Sync</button></div>
               <div class="source-row"><span class="source-mark">Я</span><span><strong>${escapeHtml(sourceHost)}</strong><small>${draft.syncError ? escapeHtml(draft.syncError) : draft.lastSyncedAt ? `Last synced ${dateLabel(draft.lastSyncedAt)}` : "Ready to import"}</small></span><span class="tabular">${(draft.shotIds || []).length} files</span></div>
             </section>
 
             <section class="editor-section sequence-section">
-              <div class="section-heading"><div><p class="eyebrow">CLIENT SEQUENCE</p><h3>${(draft.shotIds || []).length} protected photos</h3></div></div>
+              <div class="section-heading"><div><h2>Photos <span class="tabular">${(draft.shotIds || []).length}</span></h2></div></div>
               ${renderSequence(draft.shotIds || [], { allowAdd: false })}
             </section>
           </div>
 
           <aside class="editor-aside">
             <section class="aside-block">
-              <p class="eyebrow">DETAILS</p>
+              <h3>Details</h3>
               <label class="field"><span>Client name</span><input value="${escapeHtml(draft.clientName)}" data-draft-field="clientName" /></label>
               <label class="field"><span>Expires</span><input type="date" value="${escapeHtml(isoDate(draft.expiresAt))}" data-draft-field="expiresAt" /></label>
             </section>
             <section class="aside-block">
-              <p class="eyebrow">AUTHORSHIP</p>
-              <label class="field"><span>Watermark label</span><input value="${escapeHtml(draft.watermarkLabel || "LIREAUTOURDUMONDE")}" data-draft-field="watermarkLabel" maxlength="80" /></label>
-              <label class="switch-row"><span><strong>Preview available</strong><small>Turn off without deleting it.</small></span><input type="checkbox" data-draft-field="published"${draft.published ? " checked" : ""} /><i></i></label>
-              <div class="fixed-protection-row"><span>${icons.lock}</span><span><strong>Downloads blocked</strong><small>Protected previews always remain view-only.</small></span></div>
+              <h3>Protection</h3>
+              <label class="switch-row"><span><strong>Preview available</strong></span><input type="checkbox" data-draft-field="published"${draft.published ? " checked" : ""} /><i></i></label>
+              <div class="fixed-protection-row"><span>${icons.lock}</span><span><strong>Downloads blocked</strong></span></div>
             </section>
-            <section class="aside-block protection-note"><span>${icons.lock}</span><p><strong>Protection is layered.</strong> Reduced derivatives, private source URL, no indexing, revocable access and personalized provenance discourage misuse. Screenshots cannot be technically prevented.</p></section>
-            <section class="aside-block danger-block"><p class="eyebrow">ACCESS</p>${draft.revoked ? `<p>Access has been revoked. Create a new preview when the client needs a fresh link.</p>` : `<button type="button" class="text-button danger-text" data-action="revoke-preview">Revoke preview now</button>`}<button type="button" class="text-button danger-text" data-action="delete-preview">Delete preview</button></section>
+            <section class="aside-block danger-block"><h3>Access</h3>${draft.revoked ? `<p>Revoked</p>` : `<button type="button" class="text-button danger-text" data-action="revoke-preview">Revoke preview</button>`}<button type="button" class="text-button danger-text" data-action="delete-preview">Delete preview</button></section>
           </aside>
         </div>
       </section>
@@ -850,10 +831,9 @@
     const registrationOpen = Boolean(state.passkeys?.registrationOpen || state.session?.passkeyRegistrationOpen);
     return `
       <section class="page settings-page">
-        <header class="page-intro compact-intro"><div><p class="eyebrow">SECURITY</p><h2>Access belongs here too.</h2><p>Passkeys are part of the admin system—not a detached utility page.</p></div></header>
         <div class="settings-grid">
           <section class="settings-section">
-            <div class="section-heading"><div><p class="eyebrow">PASSKEYS</p><h3>Trusted devices</h3></div><span class="count-badge tabular">${passkeys.length}</span></div>
+            <div class="section-heading"><div><h2>Passkeys</h2></div><span class="count-badge tabular">${passkeys.length}</span></div>
             ${passkeys.length < 2 ? `<div class="security-warning"><span>${icons.lock}</span><p><strong>Add a second passkey.</strong> A backup device prevents an avoidable lockout.</p></div>` : ""}
             <div class="passkey-list">
               ${passkeys.length ? passkeys.map((passkey) => `
@@ -867,7 +847,7 @@
           </section>
 
           <section class="settings-section">
-            <div class="section-heading"><div><p class="eyebrow">REGISTER DEVICE</p><h3>Add a passkey</h3></div></div>
+            <div class="section-heading"><div><h2>Add passkey</h2></div></div>
             ${registrationOpen ? `
               <form class="passkey-form" data-passkey-register>
                 <label class="field"><span>Display name</span><input name="displayName" value="LIREAUTOUR Admin" autocomplete="name" /></label>
@@ -879,7 +859,7 @@
           </section>
 
           <section class="settings-section settings-links">
-            <div><p class="eyebrow">RECOVERY</p><h3>Emergency access</h3><p>Keep recovery codes outside this system.</p></div>
+            <div><h2>Recovery</h2></div>
             <a class="button ghost-button" href="./auth/recovery-codes.php">Manage recovery codes ${icons.arrow}</a>
           </section>
         </div>
@@ -899,7 +879,7 @@
       <div class="modal-layer" role="presentation">
         <button type="button" class="modal-backdrop" data-action="close-picker" aria-label="Close photo picker"></button>
         <section class="modal-card picker-modal" role="dialog" aria-modal="true" aria-labelledby="picker-title">
-          <header class="modal-head"><div><p class="eyebrow">PHOTO BANK</p><h2 id="picker-title">Choose frames</h2></div><button type="button" class="icon-button modal-close" data-action="close-picker" aria-label="Close">${icons.close}</button></header>
+          <header class="modal-head"><div><h2 id="picker-title">Choose photos</h2></div><button type="button" class="icon-button modal-close" data-action="close-picker" aria-label="Close">${icons.close}</button></header>
           <label class="search-field"><span class="sr-only">Search photos</span><input type="search" value="${escapeHtml(ui.pickerFilter)}" placeholder="Search filename or client" data-filter="picker" autofocus /></label>
           <div class="picker-grid">
             ${filtered.length ? filtered.map((shot) => {
@@ -927,7 +907,7 @@
         <div class="modal-card compact-modal" role="dialog" aria-modal="true" aria-labelledby="pitch-title">
           <button type="button" class="icon-button modal-close" data-action="close-pitch-modal" aria-label="Close">${icons.close}</button>
           <form class="modal-form" data-form="create-pitch">
-            <div><p class="eyebrow">${route.cId.toUpperCase()} · NEW PITCH</p><h2 id="pitch-title">Start with an exact copy.</h2><p>Only choose the address. Topic, statement, clients and photo order are copied 1:1 from ${route.cId.toUpperCase()}.</p></div>
+            <div><h2 id="pitch-title">New pitch</h2><p>Starts as an exact copy of ${route.cId.toUpperCase()}.</p></div>
             <label class="field"><span>Pitch address</span><div class="url-input"><span>${route.cId}.lireautour.ru/</span><input name="pitch" placeholder="client-project" pattern="[a-zA-Z0-9-]+" autocomplete="off" required autofocus /></div></label>
             <div class="form-actions"><button type="button" class="button ghost-button" data-action="close-pitch-modal">Cancel</button><button type="submit" class="button primary-button">Create pitch ${icons.arrow}</button></div>
           </form>
@@ -1167,7 +1147,6 @@
       moveInSequence(actionNode.dataset.id, Number(actionNode.dataset.direction));
     } else if (action === "remove-sequence-shot") {
       draft.shotIds = (draft.shotIds || []).filter((id) => id !== actionNode.dataset.id);
-      draft.featuredClientIds = (draft.featuredClientIds || []).filter((id) => clientsInSequence(draft.shotIds).some((client) => client.id === id));
       render();
     } else if (action === "new-pitch") {
       if (isDirty()) {
@@ -1180,12 +1159,10 @@
       ui.pitchModalOpen = false;
       render();
     } else if (action === "toggle-preview-form") {
+      if (ui.previewCreating) return;
       ui.previewFormOpen = !ui.previewFormOpen;
-      if (!ui.previewFormOpen) ui.previewClientPrefill = "";
-      render();
-    } else if (action === "start-client-preview") {
-      ui.previewClientPrefill = actionNode.dataset.clientName || "";
-      ui.previewFormOpen = true;
+      ui.previewStage = "";
+      ui.previewStageTone = "";
       render();
     } else if (action === "copy-page-link") {
       await copyText(route.page === "pitch" ? publicPitchUrl(draft) : publicCUrl(route.cId));
@@ -1193,12 +1170,14 @@
       await copyText(publicPreviewUrl(draft));
     } else if (action === "sync-preview") {
       actionNode.disabled = true;
+      setPreviewProgress("Fetching folder…");
       try {
         const result = await postJson("sync-preview", { id: draft.id });
         if (result?.previews || result?.shots) state = normalizeState(result);
         else updateStateEntity("previews", result);
         hydrateDraft();
-        showToast("Preview synced from Yandex Disk.");
+        if (draft?.syncStatus === "error") showToast(draft.syncError || "Could not sync the folder.", "error", 5000);
+        else showToast("Preview updated.");
       } catch (error) {
         showToast(error.message || "Could not sync the folder.", "error", 5000);
       }
@@ -1295,16 +1274,6 @@
       syncSaveButton();
     }
 
-    const featured = event.target.closest("[data-featured-client]");
-    if (featured && draft) {
-      const ids = new Set(draft.featuredClientIds || []);
-      if (featured.checked && ids.size < 5) ids.add(featured.value);
-      else if (!featured.checked) ids.delete(featured.value);
-      else featured.checked = false;
-      draft.featuredClientIds = [...ids];
-      syncSaveButton();
-    }
-
     const shotClient = event.target.closest("[data-shot-client]");
     if (shotClient) {
       try {
@@ -1343,17 +1312,35 @@
         showToast("Pitch copied from the current C.");
         go(`c/${route.cId}/pitch/${encodeURIComponent(pitch.id)}`);
       } else if (form.dataset.form === "create-preview") {
+        ui.previewCreating = true;
+        setPreviewProgress("Creating preview…");
         const preview = await postJson("create-preview", {
           clientName: String(formData.get("clientName") || "").trim(),
           folderUrl: String(formData.get("sourceUrl") || "").trim()
         });
         updateStateEntity("previews", preview);
+        setPreviewProgress("Fetching folder…");
+        const progressTimers = [
+          window.setTimeout(() => setPreviewProgress("Loading images…"), 1100),
+          window.setTimeout(() => setPreviewProgress("Creating protected images…"), 3200)
+        ];
+        const syncedState = await postJson("sync-preview", { id: preview.id });
+        progressTimers.forEach((timer) => window.clearTimeout(timer));
+        state = normalizeState(syncedState?.previews ? syncedState : state);
+        const syncedPreview = state.previews.find((item) => item.id === preview.id) || preview;
+        setPreviewProgress(syncedPreview.syncStatus === "error" ? "Created — import needs attention" : "Ready", syncedPreview.syncStatus === "error" ? "error" : "success");
+        await new Promise((resolve) => window.setTimeout(resolve, 280));
         ui.previewFormOpen = false;
-        ui.previewClientPrefill = "";
-        showToast("Preview created. Import has started.");
+        ui.previewCreating = false;
+        ui.previewStage = "";
+        ui.previewStageTone = "";
+        if (syncedPreview.syncStatus === "error") showToast(syncedPreview.syncError || "Preview created, but the folder could not be imported.", "error", 6000);
+        else showToast("Preview created.");
         go(`preview/${encodeURIComponent(preview.id)}`);
       }
     } catch (error) {
+      ui.previewCreating = false;
+      if (form.dataset.form === "create-preview") setPreviewProgress(error.message || "Could not create the preview.", "error");
       showToast(error.message || "Could not complete the action.", "error", 5000);
     } finally {
       submit && (submit.disabled = false);
@@ -1441,7 +1428,6 @@
         "Spaces made for people, read through rhythm and atmosphere.",
         "Objects and materials reduced to their essential construction."
       ][index],
-      featuredClientIds: index === 0 ? ["client-sminex", "client-svetholl"] : [],
       shotIds: shots.slice(index, index + 5).map((shot) => shot.id)
     }));
     const pitch = {
@@ -1450,7 +1436,6 @@
       slug: "atrium",
       topic: cProfiles[0].topic,
       description: cProfiles[0].description,
-      featuredClientIds: [...cProfiles[0].featuredClientIds],
       shotIds: [...cProfiles[0].shotIds],
       published: true,
       allowLireautourRootLink: true,
@@ -1459,14 +1444,13 @@
     };
     const preview = {
       id: "demo-preview-1",
-      publicToken: "demo-protected-token",
-      publicUrl: "https://preview.lireautour.ru/demo-protected-token",
+      token: "Sminex",
+      publicUrl: "https://lireautour.ru/Sminex",
       clientName: "Sminex",
         sourceConfigured: true,
       shotIds: shots.slice(0, 6).map((shot) => shot.id),
       published: true,
       revoked: false,
-      watermarkLabel: "LIREAUTOURDUMONDE / SMINEX",
       allowDownload: false,
       createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
       updatedAt: new Date().toISOString(),
@@ -1519,10 +1503,20 @@
     if (action === "save-preview") return { ...state.previews.find((item) => item.id === input.id), ...cloneEntity(input), updatedAt: new Date().toISOString() };
     if (action === "create-pitch") {
       const parent = state.cProfiles.find((item) => item.id === input.parentC);
-      return { id: `demo-pitch-${Date.now()}`, parentC: input.parentC, slug: input.slug, topic: parent.topic, description: parent.description, featuredClientIds: [...parent.featuredClientIds], shotIds: [...parent.shotIds], published: true, allowLireautourRootLink: true, allowCRootLink: true };
+      return { id: `demo-pitch-${Date.now()}`, parentC: input.parentC, slug: input.slug, topic: parent.topic, description: parent.description, shotIds: [...parent.shotIds], published: true, allowLireautourRootLink: true, allowCRootLink: true };
     }
-    if (action === "create-preview") return { id: `demo-preview-${Date.now()}`, token: `demo-${Date.now()}`, clientName: input.clientName, sourceConfigured: Boolean(input.folderUrl), shotIds: state.shots.slice(0, 5).map((shot) => shot.id), published: true, revoked: false, watermarkLabel: "LIREAUTOURDUMONDE", allowDownload: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400000 * 14).toISOString() };
-    if (action === "sync-preview") return { ...draft, lastSyncedAt: new Date().toISOString() };
+    if (action === "create-preview") {
+      const token = previewName(input.clientName);
+      return { id: `demo-preview-${Date.now()}`, token, publicUrl: `https://lireautour.ru/${encodeURIComponent(token)}`, clientName: input.clientName, sourceConfigured: Boolean(input.folderUrl), shotIds: state.shots.slice(0, 5).map((shot) => shot.id), published: true, revoked: false, allowDownload: false, syncStatus: "pending", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400000 * 14).toISOString() };
+    }
+    if (action === "sync-preview") {
+      const preview = state.previews.find((item) => item.id === input.id);
+      if (preview) {
+        preview.syncStatus = "ready";
+        preview.lastSyncedAt = new Date().toISOString();
+      }
+      return cloneEntity(state);
+    }
     if (action === "revoke-preview") return { ...draft, revoked: true, published: false, revokedAt: new Date().toISOString() };
     if (action === "add-client") return { id: `demo-client-${Date.now()}`, name: input.name };
     if (action === "save-shot-client") return { ...state.shots.find((shot) => shot.id === input.shotId), clientId: input.clientId, clientName: clientName(input.clientId) };

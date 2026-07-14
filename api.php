@@ -7,6 +7,10 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
     auth_require_csrf_json();
 }
 
+$deploymentConfig = __DIR__ . '/config.deploy.php';
+if (is_file($deploymentConfig)) {
+    require_once $deploymentConfig;
+}
 require __DIR__ . '/lib.php';
 
 $action = (string) ($_GET['action'] ?? '');
@@ -31,10 +35,13 @@ function la_admin_state(array $data): array
             'current' => $currentCredentialId !== '' && hash_equals((string) ($credential['credential_id'] ?? ''), $currentCredentialId),
         ];
     }
+    $registration = auth_registration_status();
     $state['passkeys'] = [
         'items' => $passkeys,
         'activeCount' => count($passkeys),
         'canRevoke' => count($passkeys) > 1,
+        'registrationOpen' => (bool) ($registration['open'] ?? false),
+        'registrationReason' => (string) ($registration['reason'] ?? ''),
     ];
     $state['session'] = [
         'identity' => auth_current_identity(),
@@ -101,12 +108,11 @@ if ($action === 'save-c') {
         if (($profile['id'] ?? '') === $id) {
             $profile['id'] = $id;
             $profile['label'] = strtoupper($id);
-            $profile['topic'] = trim((string) ($input['topic'] ?? ($profile['topic'] ?? '')));
+            $profile['topic'] = la_default_c_topics()[$id] ?? '';
             $profile['published'] = (bool) ($input['published'] ?? false);
             $profile['description'] = (string) ($input['description'] ?? '');
-            $profile['featuredClientIds'] = array_slice(la_unique_strings($input['featuredClientIds'] ?? []), 0, 5);
             $profile['shotIds'] = la_unique_strings($input['shotIds'] ?? []);
-            unset($profile['vibe'], $profile['bottomText']);
+            unset($profile['vibe'], $profile['bottomText'], $profile['featuredClientIds']);
             $saved = $profile;
             break;
         }
@@ -155,14 +161,14 @@ if ($action === 'save-pitch') {
 
     foreach ($data['pitches'] as &$pitch) {
         if (($pitch['id'] ?? '') === $id) {
-            $pitch['topic'] = trim((string) ($input['topic'] ?? ($pitch['topic'] ?? '')));
+            $parentC = (string) ($pitch['parentC'] ?? '');
+            $pitch['topic'] = la_default_c_topics()[$parentC] ?? '';
             $pitch['published'] = (bool) ($input['published'] ?? false);
             $pitch['allowLireautourRootLink'] = (bool) ($input['allowLireautourRootLink'] ?? false);
             $pitch['allowCRootLink'] = (bool) ($input['allowCRootLink'] ?? false);
             $pitch['description'] = (string) ($input['description'] ?? '');
-            $pitch['featuredClientIds'] = array_slice(la_unique_strings($input['featuredClientIds'] ?? []), 0, 5);
             $pitch['shotIds'] = la_unique_strings($input['shotIds'] ?? []);
-            unset($pitch['contextNote'], $pitch['bottomText'], $pitch['internalTitle']);
+            unset($pitch['contextNote'], $pitch['bottomText'], $pitch['internalTitle'], $pitch['featuredClientIds']);
             $saved = $pitch;
             break;
         }
@@ -251,16 +257,7 @@ if ($action === 'create-preview') {
     }
 
     $data = la_read_store();
-    do {
-        $token = la_preview_token();
-        $tokenExists = false;
-        foreach ($data['previews'] as $existingPreview) {
-            if (($existingPreview['token'] ?? '') === $token) {
-                $tokenExists = true;
-                break;
-            }
-        }
-    } while ($tokenExists);
+    $token = la_unique_preview_name($clientName, $data['previews']);
 
     $now = la_now();
     $preview = la_normalize_preview([
@@ -275,7 +272,6 @@ if ($action === 'create-preview') {
         'published' => true,
         'revoked' => false,
         'revokedAt' => null,
-        'watermarkLabel' => 'LIREAUTOURDUMONDE',
         'allowDownload' => false,
         'syncStatus' => 'pending',
         'syncError' => '',
@@ -284,16 +280,7 @@ if ($action === 'create-preview') {
     ]);
     array_unshift($data['previews'], $preview);
     la_write_store($data);
-
-    try {
-        $data = la_sync_preview_data($data, (string) $preview['id']);
-    } catch (Throwable $error) {
-        $data = la_preview_mark_sync_error($data, (string) $preview['id'], $error);
-    }
-    la_write_store($data);
-
-    $index = la_preview_index($data, (string) $preview['id']);
-    la_json(la_public_preview($data['previews'][$index ?? 0]), 201);
+    la_json(la_public_preview($preview), 201);
 }
 
 if ($action === 'save-preview') {
@@ -307,7 +294,6 @@ if ($action === 'save-preview') {
     }
 
     $preview = la_normalize_preview($data['previews'][$index]);
-    $oldWatermark = (string) $preview['watermarkLabel'];
     $oldSource = (string) $preview['sourceYandexUrl'];
 
     if (array_key_exists('clientName', $input)) {
@@ -320,6 +306,7 @@ if ($action === 'save-preview') {
             la_error('Client name is too long.');
         }
         $preview['clientName'] = $clientName;
+        $preview['token'] = la_unique_preview_name($clientName, $data['previews'], $id);
     }
     if (array_key_exists('folderUrl', $input) || array_key_exists('sourceYandexUrl', $input)) {
         $folderUrl = trim((string) ($input['folderUrl'] ?? $input['sourceYandexUrl']));
@@ -334,9 +321,6 @@ if ($action === 'save-preview') {
     if (array_key_exists('published', $input)) {
         $preview['published'] = (bool) $input['published'];
     }
-    if (array_key_exists('watermarkLabel', $input)) {
-        $preview['watermarkLabel'] = la_preview_watermark_text((string) $input['watermarkLabel']);
-    }
     if (array_key_exists('shotIds', $input)) {
         $availableShots = la_shot_map($data['shots'] ?? []);
         $preview['shotIds'] = array_values(array_filter(la_unique_strings($input['shotIds']), static function (string $shotId) use ($availableShots, $id): bool {
@@ -345,7 +329,7 @@ if ($action === 'save-preview') {
         }));
     }
 
-    if ($oldWatermark !== $preview['watermarkLabel'] || $oldSource !== $preview['sourceYandexUrl']) {
+    if ($oldSource !== $preview['sourceYandexUrl']) {
         $preview['syncStatus'] = 'stale';
         $preview['syncError'] = '';
     }
@@ -423,8 +407,7 @@ if ($action === 'sync-preview') {
         $data = la_preview_mark_sync_error($data, $id, $error);
     }
     la_write_store($data);
-    $index = la_preview_index($data, $id);
-    la_json(la_public_preview($data['previews'][$index]));
+    la_json(la_admin_state($data));
 }
 
 if ($action === 'revoke-passkey') {
@@ -718,22 +701,7 @@ if ($action === 'delete-shot') {
 }
 
 if ($action === 'cleanup') {
-    $data = la_normalize_assignments(la_read_store());
-    $threshold = time() - 14 * 24 * 60 * 60;
-    $keep = [];
-    $deleted = [];
-
-    foreach ($data['shots'] as $shot) {
-        $unusedSince = $shot['unusedSince'] ?? null;
-        if (is_string($unusedSince) && strtotime($unusedSince) < $threshold) {
-            la_delete_files_for_shot($shot);
-            $deleted[] = $shot['id'];
-        } else {
-            $keep[] = $shot;
-        }
-    }
-
-    $data['shots'] = $keep;
+    [$data, $deleted] = la_cleanup_unused_shots(la_read_store());
     la_write_store($data);
     la_json(['deleted' => $deleted]);
 }

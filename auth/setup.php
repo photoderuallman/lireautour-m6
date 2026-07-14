@@ -28,7 +28,7 @@ $canRegister = auth_can_register_passkey();
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f5f5f7" />
+    <meta name="theme-color" content="#080808" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="csrf-token" content="<?= auth_h($csrf) ?>" />
     <title>LIREAUTOUR Setup</title>
@@ -47,7 +47,7 @@ $canRegister = auth_can_register_passkey();
           <a class="auth-link" href="../login.php">Back to login</a>
         <?php elseif (!$setupReady): ?>
           <?php if (!auth_setup_password_configured()): ?>
-            <div class="auth-status" data-tone="error">Setup password hash is not configured on the server.</div>
+            <div class="auth-status" data-tone="error">Setup password is missing.</div>
           <?php else: ?>
             <form method="post" class="auth-form">
               <input type="hidden" name="_csrf" value="<?= auth_h($csrf) ?>" />
@@ -70,11 +70,11 @@ $canRegister = auth_can_register_passkey();
             </label>
             <button type="submit" class="primary">Register passkey</button>
           </form>
-          <p class="auth-note">Register at least two passkeys, for example iPhone and Mac. Device label is manually entered and is not a verified hardware identity.</p>
+          <p class="auth-note">Give this device a name you will recognize later.</p>
           <div class="auth-status" data-auth-status></div>
         <?php endif; ?>
       </section>
     </main>
-    <script src="./passkey.js" defer></script>
+    <script src="./passkey.js" data-auth-base="." defer></script>
   </body>
 </html>

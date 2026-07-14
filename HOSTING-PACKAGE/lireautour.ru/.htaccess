@@ -1,0 +1,13 @@
+
+DirectoryIndex index.html
+Options -Indexes
+
+<FilesMatch "^(config\.deploy\.php|lib\.php)$">
+  Require all denied
+</FilesMatch>
+
+RewriteEngine On
+RewriteRule ^([^/]+)/media/([A-Fa-f0-9]{40})\.jpg$ preview.php?token=$1&shot=$2 [L,QSA]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^([^/]+)/?$ preview.php?token=$1 [L,QSA]

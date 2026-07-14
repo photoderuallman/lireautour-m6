@@ -53,7 +53,6 @@ Fields:
 - `label`
 - `published`
 - `description`
-- `featuredClientIds`
 - `shotIds`
 
 Rules:
@@ -77,7 +76,6 @@ Fields:
 - `allowLireautourRootLink`
 - `allowCRootLink`
 - `description`
-- `featuredClientIds`
 - `shotIds`
 - `launchedAt`
 - `needsReview`
@@ -91,7 +89,7 @@ Rules:
 - No visible client title by default.
 - Internal title/notes exist for admin management only.
 - A pitch can use any essential shot from the full bank, not only parent-C shots.
-- Pitch pages inherit parent C description and featured clients by default, then allow override.
+- Pitch pages copy their parent C description by default, then allow independent editing.
 - Pitch pages are `noindex`.
 - Pitch navigation is controlled by:
   - `allowLireautourRootLink`
@@ -160,7 +158,6 @@ Admin can:
 
 - enable/disable C page
 - edit C description
-- select up to 5 featured clients from clients linked to photos in that C page
 - add shots from bank
 - manually drag order
 - use up/down order buttons
@@ -180,7 +177,6 @@ Admin can:
 - toggle root navigation
 - toggle parent C navigation
 - edit description inherited from parent C by default
-- select up to 5 featured clients from clients linked to photos in that pitch
 - add shots from full bank
 - manually drag order
 - use up/down order buttons
@@ -229,7 +225,7 @@ Rules:
 - Minimal links only.
 - C root always links to `lireautour.ru`.
 - Pitch links follow per-page toggles.
-- Header contains C id, manual description, and generated featured-client line.
+- Header contains C id and manual description.
 
 ## Subdomain Routing
 
@@ -266,7 +262,7 @@ Production hardening path:
 1. Move JSON store to SQLite or PostgreSQL.
 2. Keep file paths compatible with existing model.
 3. Add weekly backup job for DB + uploads.
-4. Add cleanup job for unused shots.
+4. Run the daily cleanup job for unused shots.
 
 ## Deployment
 
@@ -307,7 +303,6 @@ Still to build after this slice:
 
 - Real AI image analysis and semantic search.
 - Weekly backup command/job.
-- Automatic unused cleanup scheduler.
 - Production DB migration.
 - Final footer after last image.
 - Final written C descriptions.

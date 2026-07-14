@@ -1,192 +1,14 @@
-# Deploying LIREAUTOUR on ISPmanager PHP Hosting
+# ISPmanager deployment
 
-The current build is:
+Use the generated [`HOSTING-PACKAGE`](../HOSTING-PACKAGE), not the source repository root.
 
-```text
-plain HTML/CSS/JS admin
-+ one simple PHP API
-+ public PHP renderer
-+ host filesystem storage
-```
+## 1. Create the seven websites
 
-No Node.js runtime and no frontend build are required.
-
-## 1. Hosting Requirements
-
-Required:
-
-- PHP 7.4+.
-- PHP `gd` extension enabled for JPEG derivative generation.
-- Writable folders:
-  - `data/`
-  - `uploads/originals/`
-  - `uploads/derivatives/`
-- HTTPS for `admin.lireautour.ru`.
-
-Recommended:
-
-- ISPmanager file manager or SSH access.
-- Weekly backup for `data/` and `uploads/`.
-
-## 2. DNS
-
-Create DNS record:
+Create these sites under the same ISPmanager system user:
 
 ```text
-admin.lireautour.ru A <server-ip>
-```
-
-Wait until the domain opens from your browser before final testing.
-
-For a quick test, you can skip the subdomain and upload the same files to:
-
-```text
-https://lireautour.ru/admin/
-```
-
-In that case, create an `admin/` folder inside the current `lireautour.ru` web root and put all production files there.
-
-## 3. Create Website In ISPmanager
-
-In ISPmanager:
-
-1. Open `Sites`.
-2. Create website: `admin.lireautour.ru`.
-3. Use a normal PHP website, not Node.js.
-4. Select PHP 7.4+ or newer.
-5. Enable SSL certificate, ideally Let's Encrypt.
-6. Enable redirect from HTTP to HTTPS.
-
-## 4. Upload Files
-
-Upload these files/folders into the web root. For a folder test, the web root means the `admin/` folder:
-
-```text
-.htaccess
-AeonikTRIAL-SemiBold.otf
-app.js
-api.php
-auth/
-composer.json
-data/
-index.html
-lib.php
-main.html
-main.php
-login.php
-logout.php
-public.php
-styles.css
-uploads/
-vendor/lbuchs/webauthn/
-```
-
-Final hosting structure should look like:
-
-```text
-admin.lireautour.ru/
-  .htaccess
-  index.html
-  main.html
-  main.php
-  login.php
-  logout.php
-  app.js
-  styles.css
-  api.php
-  lib.php
-  public.php
-  auth/
-  data/
-    .htaccess
-    store.json
-    passkeys.sqlite
-  uploads/
-    originals/
-    derivatives/
-  vendor/
-    lbuchs/webauthn/
-```
-
-Do not upload:
-
-```text
-node_modules/
-src/
-dist/
-api/
-old screenshots
-```
-
-`src/`, `dist/`, and `node_modules/` are not part of the PHP production path.
-
-## 5. File Permissions
-
-In ISPmanager file manager, make these folders writable by the site PHP user:
-
-```text
-data/
-uploads/
-uploads/originals/
-uploads/derivatives/
-```
-
-Usually `755` for folders works if the owner is the website user. If uploads fail, set these folders to `775`.
-
-Avoid `777` unless your hosting support specifically tells you to use it.
-
-## 6. First Open
-
-Open:
-
-```text
-https://admin.lireautour.ru
-```
-
-For folder testing, open:
-
-```text
-https://lireautour.ru/admin/
-```
-
-`.htaccess` makes `main.php` the protected admin index. If your ISPmanager site uses Nginx-only rules and ignores `.htaccess`, set the site index file to `main.php` in hosting settings or open:
-
-```text
-https://admin.lireautour.ru/main.php
-```
-
-Folder-test fallback:
-
-```text
-https://lireautour.ru/admin/main.php
-```
-
-Before opening the admin app, configure `auth/config.local.php` and run `php auth/migrate.php`. See `PASSKEY_SETUP.md` for the passkey setup flow, registration deadline, setup password hash, recovery codes, and permanent registration lock.
-
-If the domain is Nginx-only and ignores `.htaccess`, block web access to `/data` in ISPmanager or set the passkey database path outside the public folder before registering devices.
-
-## 7. Check Uploads
-
-In admin:
-
-1. Open `Shot Bank`.
-2. Upload one JPEG. Non-JPEG uploads are intentionally rejected.
-3. Confirm it appears in the bank.
-4. Link a client name to the shot.
-5. Add the shot to `C1`, select the featured client checkbox, and save `C1`.
-6. Check hosting folders:
-   - original saved in `uploads/originals/`
-   - generated JPEGs saved in `uploads/derivatives/`
-7. If upload fails, check:
-   - PHP upload limits
-   - folder permissions
-   - PHP `gd` extension
-
-## 8. C Subdomains
-
-Point C subdomains to the same document root or copy the same files there:
-
-```text
+lireautour.ru
+admin.lireautour.ru
 c1.lireautour.ru
 c2.lireautour.ru
 c3.lireautour.ru
@@ -194,36 +16,106 @@ c4.lireautour.ru
 c5.lireautour.ru
 ```
 
-With Apache `.htaccess`, C roots and pitch paths route to `public.php`:
+Their physical document roots should be siblings. A typical layout is:
 
 ```text
-https://c1.lireautour.ru/
-https://c3.lireautour.ru/123
+/var/www/ACCOUNT/data/www/
+├── lireautour.ru/
+├── admin.lireautour.ru/
+├── c1.lireautour.ru/
+├── c2.lireautour.ru/
+├── c3.lireautour.ru/
+├── c4.lireautour.ru/
+└── c5.lireautour.ru/
 ```
 
-If Nginx ignores `.htaccess`, add a site rewrite so all non-file requests on `c1-c5` go to `public.php`.
+If ISPmanager creates another layout, edit `$storageRoot` in `config.deploy.php` after uploading.
 
-## 9. PHP Upload Limits
+## 2. Upload the matching ZIPs
 
-For photo uploads, set PHP limits high enough in ISPmanager PHP settings:
+ZIPs are in `HOSTING-PACKAGE/ZIP-UPLOADS/`.
 
-```ini
-upload_max_filesize = 64M
-post_max_size = 256M
-max_file_uploads = 200
-memory_limit = 512M
-max_execution_time = 120
-```
+Extract each archive directly into its matching document root. The archives do not contain an extra domain folder, so their contents land at the root immediately.
 
-Restart PHP/website after changing limits if ISPmanager requires it.
+## 3. Choose PHP and extensions
 
-## 10. Weekly Backup
+Use PHP 8.0+ and enable:
 
-Back up:
+- GD
+- cURL
+- PDO SQLite
+- OpenSSL
+- mbstring
+- fileinfo
+
+All seven sites should use the same PHP mode and system user. Add the physical `admin.lireautour.ru` path to `open_basedir` for `lireautour.ru` and C1–C5, otherwise they cannot read the central store.
+
+Give the PHP user write permission to:
 
 ```text
-data/
-uploads/
+admin.lireautour.ru/data/
+admin.lireautour.ru/uploads/
 ```
 
-`data/` and `uploads/` are production state. Back them up weekly.
+Suggested permissions are directories `775` and ordinary files `664`, adjusted to the server's user/group model.
+
+## 4. Install routing
+
+If Apache processes the requests, the packaged `.htaccess` files are sufficient.
+
+If Nginx serves the sites directly, `.htaccess` is ignored. Open each site's additional Nginx directives in ISPmanager and paste the contents of that domain's `nginx-routes.conf.example`, then reload Nginx.
+
+Routing produces virtual folders:
+
+```text
+c3.lireautour.ru/client-project
+lireautour.ru/Client_Name
+```
+
+Do not create those folders manually.
+
+## 5. Configure the admin passkeys
+
+1. Open `https://admin.lireautour.ru/auth/setup.php`.
+2. Enter the setup password: `lireautour`.
+3. Name the device and register the passkey.
+
+The password is constant. There are no registration deadlines, hashes, or setup windows. To change it later, copy `auth/config.local.example.php` to `auth/config.local.php` and edit `setup_password`.
+
+Normal login is `https://admin.lireautour.ru/login.php`. Click **Continue with passkey**; automatic passkey popups are not dependable across browsers.
+
+## 6. Smoke test
+
+Check:
+
+1. `https://lireautour.ru/` shows the commercial homepage.
+2. `https://admin.lireautour.ru/` redirects to login when logged out.
+3. Login opens Face ID/Touch ID after the button click.
+4. Admin → C1 saves a description and the Save button becomes disabled.
+5. `https://c1.lireautour.ru/` shows the saved C1 data.
+6. A C1 pitch opens at `https://c1.lireautour.ru/{pitch}`.
+7. A preview created from a public Yandex Disk folder opens at `https://lireautour.ru/{preview_name}`; spaces become underscores and unsupported symbols are removed.
+8. A direct request to `https://admin.lireautour.ru/uploads/derivatives/previews/...` returns forbidden.
+
+## Updating without losing data
+
+Do not overwrite or delete:
+
+```text
+admin.lireautour.ru/data/store.json
+admin.lireautour.ru/data/passkeys.sqlite*
+admin.lireautour.ru/uploads/
+admin.lireautour.ru/auth/config.local.php
+```
+
+Those are the live database, credentials, originals, and generated images.
+
+## Daily unused-photo cleanup
+
+In ISPmanager → **CRON scheduler**, add this daily command under the same hosting user:
+
+```text
+/usr/bin/php /var/www/ACCOUNT/data/www/admin.lireautour.ru/cron-cleanup.php >> /var/www/ACCOUNT/data/www/admin.lireautour.ru/data/cleanup.log 2>&1
+```
+
+Replace `ACCOUNT` with the hosting account name. The command only removes photos that have had no C, pitch, or preview assignment for more than 14 days.

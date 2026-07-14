@@ -40,24 +40,11 @@ function auth_webauthn(): WebAuthn
 
 function auth_registration_status(): array
 {
-    $config = auth_config();
-    $deadline = new DateTimeImmutable((string) $config['registration_deadline']);
-    $now = new DateTimeImmutable('now');
-
-    if ((bool) $config['registration_permanently_locked']) {
-        return ['open' => false, 'reason' => 'Registration is permanently locked.'];
-    }
-    if (!(bool) $config['registration_enabled']) {
-        return ['open' => false, 'reason' => 'Registration is disabled.'];
-    }
-    if ($now >= $deadline) {
-        return ['open' => false, 'reason' => 'Registration deadline has passed.'];
-    }
     if (!auth_is_secure_context_allowed()) {
         return ['open' => false, 'reason' => 'HTTPS is required for passkey registration.'];
     }
 
-    return ['open' => true, 'reason' => 'Registration is open.', 'deadline' => $deadline->format(DateTimeInterface::ATOM)];
+    return ['open' => true, 'reason' => 'Enter the setup password to add a passkey.'];
 }
 
 function auth_registration_is_open(): bool
@@ -67,7 +54,7 @@ function auth_registration_is_open(): bool
 
 function auth_setup_password_configured(): bool
 {
-    return trim((string) auth_config()['setup_password_hash']) !== '';
+    return trim((string) auth_config()['setup_password']) !== '';
 }
 
 function auth_setup_session_valid(): bool
@@ -98,8 +85,8 @@ function auth_require_registration_json(): void
 
 function auth_verify_setup_password(string $password): bool
 {
-    $hash = (string) auth_config()['setup_password_hash'];
-    return $hash !== '' && password_verify($password, $hash);
+    $configured = (string) auth_config()['setup_password'];
+    return $configured !== '' && hash_equals($configured, $password);
 }
 
 function auth_grant_setup_session(): void

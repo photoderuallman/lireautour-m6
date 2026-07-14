@@ -1,0 +1,78 @@
+{
+  "shots": [],
+  "clients": [
+    {
+      "id": "client-sberbank",
+      "name": "sberbank"
+    },
+    {
+      "id": "client-svetholl",
+      "name": "svetholl"
+    },
+    {
+      "id": "client-saint-spring",
+      "name": "saint spring"
+    },
+    {
+      "id": "client-sminex",
+      "name": "sminex"
+    },
+    {
+      "id": "client-spief",
+      "name": "SPIEF"
+    },
+    {
+      "id": "client-atlanteans-house",
+      "name": "Atlanteans House"
+    },
+    {
+      "id": "client-dolgorukovskaya-25",
+      "name": "Dolgorukovskaya 25"
+    }
+  ],
+  "cProfiles": [
+    {
+      "id": "c1",
+      "label": "C1",
+      "published": true,
+      "description": "interior photography collection",
+      "shotIds": []
+    },
+    {
+      "id": "c2",
+      "label": "C2",
+      "published": false,
+      "description": "",
+      "shotIds": []
+    },
+    {
+      "id": "c3",
+      "label": "C3",
+      "published": false,
+      "description": "",
+      "shotIds": []
+    },
+    {
+      "id": "c4",
+      "label": "C4",
+      "published": false,
+      "description": "",
+      "shotIds": []
+    },
+    {
+      "id": "c5",
+      "label": "C5",
+      "published": false,
+      "description": "",
+      "shotIds": []
+    },
+    {
+      "id": "c6",
+      "label": "C6",
+      "published": false,
+      "description": "",
+      "shotIds": []
+    }
+  ],
+  "pitches": []
+}

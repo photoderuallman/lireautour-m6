@@ -1,0 +1,6 @@
+
+# Paste inside the admin.lireautour.ru server block when Nginx does not read .htaccess.
+location ~ ^/data(?:/|$) { deny all; }
+location ~ ^/uploads/derivatives/previews(?:/|$) { deny all; }
+location ~ ^/(?:\.env.*|composer\.(?:json|lock)|config\.deploy\.php)$ { deny all; }
+location = /main.html { return 302 /main.php; }

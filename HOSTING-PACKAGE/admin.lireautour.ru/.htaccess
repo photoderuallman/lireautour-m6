@@ -1,0 +1,17 @@
+
+DirectoryIndex main.php
+Options -Indexes
+
+<IfModule mod_passenger.c>
+  PassengerEnabled off
+</IfModule>
+
+<FilesMatch "^(\.env.*|composer\.(json|lock)|config\.deploy\.php)$">
+  Require all denied
+</FilesMatch>
+
+RewriteEngine On
+RewriteRule ^data(?:/|$) - [F,L]
+RewriteRule ^uploads/derivatives/previews(?:/|$) - [F,L]
+RewriteRule ^auth/revoke-credential\.php$ api.php?action=revoke-passkey&legacy=1 [L,QSA]
+RewriteRule ^main\.html$ main.php [R=302,L]

@@ -1,91 +1,86 @@
-# LIREAUTOUR C Admin
+# LIREAUTOUR web system
 
-PHP-hosted adaptive portfolio engine for LIREAUTOUR C1-C5 channels and one-off pitch pages.
+This repository is the editable source. The upload-ready domain folders are generated in [`HOSTING-PACKAGE`](./HOSTING-PACKAGE).
 
-No Node.js build is required for production. The deployable system is plain HTML/CSS/JS plus simple PHP files.
+## Production domain map
 
-## Files That Matter
+- `lireautour.ru` — commercial homepage and protected `/{preview_name}` pages.
+- `admin.lireautour.ru` — login, admin interface, API, passkey database, JSON content store, originals, and derivatives.
+- `c1.lireautour.ru` … `c5.lireautour.ru` — public C pages; each `/{pitch}` path renders a C-scoped pitch.
 
-- `index.html` - root C1-C5 index page.
-- `main.php` - protected admin interface.
-- `main.html` - redirect stub for the old admin URL.
-- `app.js` - admin behavior.
-- `styles.css` - admin UI styles.
-- `api.php` - one-file admin API router.
-- `lib.php` - shared JSON/image helpers.
-- `public.php` - C subdomain and pitch page renderer.
-- `.htaccess` - Apache routing for `main.php`, old `main.html`, and C subdomains.
-- `data/store.json` - portfolio state.
-- `uploads/` - originals and generated JPEG derivatives.
+The admin domain is the only writable source of content. The other six domains are read-only renderers connected to the admin storage.
 
-## Backend
+## Files to edit
 
-The PHP backend handles:
+- `index.html` — commercial homepage copy and its embedded visual system.
+- `app.js` + `styles.css` — admin interface.
+- `api.php` + `lib.php` — content, upload, pitch, preview, and Yandex Disk logic.
+- `public.php` — shared C/pitch renderer.
+- `preview.php` — protected preview and token-gated image proxy.
+- `auth/` — passkey and recovery flows.
+- `data/store.json` — live structured content; normally edit this only through admin.
 
-- reading/writing `data/store.json`
-- uploading JPEGs
-- creating large/thumb JPEG derivatives
-- saving C1-C5 profiles
-- creating/editing pitch pages
-- hard deleting pitch pages while keeping images
-- managing the global client bank
-- linking one client caption to each shot
-- deleting shots and affected assignments
-- review reminders
-- cleanup of unused shots after 14 days
+Open [`HOSTING-PACKAGE/CONTENT-EDITING.md`](./HOSTING-PACKAGE/CONTENT-EDITING.md) for hand-editing instructions.
 
-## Local Preview
+## Local interface preview
 
-Static UI preview without PHP:
+No PHP is needed to review the new admin UI:
 
 ```bash
-python3 -m http.server 8080
+python3 -m http.server 8765
 ```
 
 Open:
 
 ```text
-http://localhost:8080/main.php
+http://127.0.0.1:8765/admin-prototype.html
+http://127.0.0.1:8765/index.html
 ```
 
-Admin saving/uploading needs PHP. If PHP is installed locally:
+The prototype uses generated geometric placeholders because no finished project photographs are stored in this repository.
+
+## Build the hosting package
 
 ```bash
-php -S 127.0.0.1:8080
+python3 tools/build-hosting-package.py
 ```
 
-This Mac currently does not expose PHP in shell, so full backend testing should happen on PHP hosting unless PHP is installed locally.
-
-## Local C Folders
-
-Production C pages are not stored as physical folders. They are rendered by `public.php` from `data/store.json` based on the hostname (`c1.lireautour.ru` ... `c5.lireautour.ru`) or `?c=c1`.
-
-For a Mac-local static mirror with real folders, rebuild:
-
-```bash
-python3 tools/build-local-c-pages.py
-```
-
-Open:
+This recreates:
 
 ```text
-local/index.html
-local/c1/index.html
-...
-local/c5/index.html
+HOSTING-PACKAGE/
+├── lireautour.ru/
+├── admin.lireautour.ru/
+├── c1.lireautour.ru/
+├── c2.lireautour.ru/
+├── c3.lireautour.ru/
+├── c4.lireautour.ru/
+├── c5.lireautour.ru/
+└── ZIP-UPLOADS/
 ```
 
-The generated pages reflect the current `data/store.json` and `uploads/` content. If the store has no assigned shots, C pages render as empty/disabled shells.
+Read [`HOSTING-PACKAGE/UPLOAD-FIRST.md`](./HOSTING-PACKAGE/UPLOAD-FIRST.md) before uploading. Each ZIP contains files relative to that domain's document root.
 
-## Test Folder Deploy
+## Runtime requirements
 
-For testing, the same files can live in:
+- PHP 8.0 or newer.
+- PHP extensions: `gd`, `curl`, `pdo_sqlite`, `openssl`, `mbstring`, `fileinfo`.
+- HTTPS on all public domains; mandatory on `admin.lireautour.ru` for passkeys.
+- The same hosting system user for all seven document roots.
+- Main/C PHP processes must be allowed to read the sibling `admin.lireautour.ru` directory (`open_basedir`).
+- PHP write permission on admin `data/` and `uploads/`.
 
-```text
-https://lireautour.ru/admin/
-```
+Apache reads the packaged `.htaccess` files. Nginx-only hosting must use the packaged `nginx-routes.conf.example` snippets.
 
-Upload the production files into the `admin/` folder. The API and uploaded image URLs adapt to that folder path.
+## Passkey login
 
-See [docs/V1_TECH_ARCHITECTURE.md](/Users/photoderu/Desktop/M6/docs/V1_TECH_ARCHITECTURE.md).
-See [docs/ISPMANAGER_DEPLOY.md](/Users/photoderu/Desktop/M6/docs/ISPMANAGER_DEPLOY.md).
+The login page intentionally requires clicking **Continue with passkey**. Browsers do not guarantee an automatic Face ID/Touch ID prompt without a user gesture.
+
+If the login page reports that no passkey is registered, open `auth/setup.php`, enter the setup password, and register one.
+
+Never overwrite these during a routine update:
+
+- `data/store.json`
+- `data/passkeys.sqlite*`
+- `uploads/`
+- `auth/config.local.php`

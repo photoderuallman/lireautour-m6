@@ -1,0 +1,10 @@
+
+# Paste inside the lireautour.ru server block when Nginx does not read .htaccess.
+location ~ ^/(?<preview_name>[^/]+)/media/(?<media_key>[A-Fa-f0-9]{40})\.jpg$ {
+    rewrite ^ /preview.php?token=$preview_name&shot=$media_key last;
+}
+location = / { try_files /index.html =404; }
+location ~ ^/(?<preview_name>[^/]+)/?$ {
+    try_files $uri $uri/ /preview.php?token=$preview_name&$query_string;
+}
+location ~ ^/(?:config\.deploy\.php|lib\.php)$ { deny all; }

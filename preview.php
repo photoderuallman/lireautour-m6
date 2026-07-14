@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+$deploymentConfig = __DIR__ . '/config.deploy.php';
+if (is_file($deploymentConfig)) {
+    require_once $deploymentConfig;
+}
 require __DIR__ . '/lib.php';
 
 function la_preview_media_key(string $token, string $shotId): string
@@ -22,7 +26,7 @@ $preview = null;
 $status = 404;
 $unavailableMessage = 'This preview is not available.';
 
-if ($token !== '' && preg_match('/^[A-Za-z0-9_-]{20,128}$/', $token)) {
+if ($token !== '' && preg_match('/^[\p{L}\p{N}_-]{1,120}$/u', $token)) {
     $preview = la_preview_by_token(la_read_store(), $token);
 }
 
@@ -78,11 +82,8 @@ http_response_code($status);
 $nonce = rtrim(strtr(base64_encode(random_bytes(18)), '+/', '-_'), '=');
 header("Content-Security-Policy: default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-{$nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
 
-$requestPath = parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) ?: '';
-$previewPosition = strpos($requestPath, '/preview/');
-$appBase = $previewPosition !== false ? substr($requestPath, 0, $previewPosition) : la_base_path();
-$pagePath = rtrim($appBase, '/') . '/preview/' . rawurlencode($token);
-$fontMedium = rtrim($appBase, '/') . '/AeonikTRIAL-Medium.otf';
+$appBase = la_base_path();
+$pagePath = rtrim($appBase, '/') . '/' . rawurlencode($token);
 $fontSemi = rtrim($appBase, '/') . '/AeonikTRIAL-SemiBold.otf';
 
 $shots = [];
@@ -96,14 +97,12 @@ if ($status === 200 && $preview) {
     }
 }
 
-$watermark = $preview ? la_preview_watermark_text((string) ($preview['watermarkLabel'] ?? '')) : 'LIREAUTOURDUMONDE';
-$clientName = $preview ? trim((string) ($preview['clientName'] ?? '')) : '';
 ?><!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#070707" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
     <meta name="referrer" content="no-referrer" />
     <title>LIREAUTOUR Preview</title>
@@ -115,19 +114,10 @@ $clientName = $preview ? trim((string) ($preview['clientName'] ?? '')) : '';
         font-display: swap;
       }
 
-      @font-face {
-        font-family: "Lire Aeonik";
-        src: url("<?= la_h($fontMedium) ?>") format("opentype");
-        font-weight: 500;
-        font-display: swap;
-      }
-
       :root {
         color-scheme: dark;
-        --bg: #070707;
-        --text: #f5f5f3;
-        --muted: rgba(255, 255, 255, 0.48);
-        --x: clamp(16px, 3vw, 44px);
+        --bg: #fff;
+        --text: #000;
       }
 
       * {
@@ -148,127 +138,158 @@ $clientName = $preview ? trim((string) ($preview['clientName'] ?? '')) : '';
         background: var(--bg);
         color: var(--text);
         font-family: "Lire Aeonik", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+        font-size: 1rem;
+        font-weight: 600;
+        line-height: 1rem;
         user-select: none;
         -webkit-user-select: none;
         -webkit-touch-callout: none;
       }
 
-      .topline {
-        min-height: clamp(164px, 22vw, 292px);
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 32px;
-        padding: max(20px, env(safe-area-inset-top)) var(--x) 48px;
+      .preview,
+      .tag-stage {
+        width: 100%;
       }
 
-      .mark,
-      .client {
+      .tag-stage {
+        position: relative;
+      }
+
+      .tag-stage--opening {
+        height: calc(50vh + 11rem);
+      }
+
+      .tag-stage--final {
+        height: calc(50vh + 11rem);
+      }
+
+      .tag-stage--between {
+        height: 22rem;
+      }
+
+      .project-tag {
+        position: absolute;
+        left: 50%;
+        width: max-content;
+        max-width: calc(100vw - 2rem);
         margin: 0;
-        font-size: clamp(15px, 1.45vw, 20px);
+        transform: translateX(-50%);
+        color: var(--text);
+        font-size: 1rem;
         font-weight: 600;
-        line-height: 0.98;
+        line-height: 1rem;
+        text-align: center;
         text-wrap: balance;
       }
 
-      .mark span {
+      .project-tag span {
         display: block;
       }
 
-      .client {
-        max-width: min(42vw, 420px);
-        color: var(--muted);
-        text-align: right;
+      .tag-stage--opening .project-tag {
+        top: calc(50vh - 1rem);
       }
 
-      .stream {
-        display: grid;
-        gap: clamp(112px, 17vw, 260px);
-        padding: 0 0 max(72px, env(safe-area-inset-bottom));
+      .tag-stage--final .project-tag {
+        top: 10rem;
       }
 
-      .protected-frame {
+      .tag-stage--between .project-tag {
+        top: 10rem;
+      }
+
+      .preview-photo {
         position: relative;
-        width: min(94vw, 1680px);
-        margin: 0 auto;
-        overflow: hidden;
-        background: #111;
-        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
+        width: 100vw;
+        margin: 0;
       }
 
-      .protected-frame::after {
-        content: attr(data-watermark);
-        position: absolute;
-        inset: 50% auto auto 50%;
-        z-index: 2;
-        max-width: 84%;
-        transform: translate(-50%, -50%);
-        color: rgba(255, 255, 255, 0.28);
-        font-size: clamp(14px, 2vw, 30px);
-        font-weight: 600;
-        line-height: 1;
-        overflow: hidden;
-        text-align: center;
-        text-shadow: 0 1px 12px rgba(0, 0, 0, 0.42);
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        pointer-events: none;
-      }
-
-      img {
+      .preview-photo img {
         display: block;
-        width: 100%;
+        width: 100vw;
         height: auto;
         pointer-events: none;
       }
 
-      .empty,
-      .unavailable {
-        min-height: 58vh;
-        display: grid;
-        place-items: center;
-        padding: 32px var(--x);
-        color: var(--muted);
-        font-size: 15px;
-        line-height: 1.25;
-        text-align: center;
-        text-wrap: pretty;
+      .preview-photo::after {
+        content: "LIREAUTOURDUMONDE";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        z-index: 1;
+        margin: 0;
+        transform: translate(-50%, -50%);
+        color: #fff;
+        font-size: 1rem;
+        font-weight: 600;
+        line-height: 1rem;
+        mix-blend-mode: difference;
+        opacity: 0.2;
+        pointer-events: none;
+        white-space: nowrap;
       }
 
-      @media (max-width: 640px) {
-        .topline {
-          min-height: 188px;
-          display: grid;
-          grid-template-columns: 1fr;
-        }
+      .preview-footer {
+        position: absolute;
+        top: 22rem;
+        left: 0;
+        width: 100%;
+        padding: 0 1rem;
+      }
 
-        .client {
-          max-width: 80vw;
-          text-align: left;
-        }
+      .preview-footer p {
+        margin: 0;
+      }
 
-        .protected-frame {
-          width: 100%;
-          box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-        }
+      .preview-footer a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .preview-footer nav {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        width: 100%;
+        margin-top: 1rem;
+      }
+
+      .preview-footer nav a:nth-child(1) {
+        text-align: left;
+      }
+
+      .preview-footer nav a:nth-child(2) {
+        text-align: center;
+      }
+
+      .preview-footer nav a:nth-child(3) {
+        text-align: right;
+      }
+
+      .preview-notice {
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 1rem;
+        font-size: 1rem;
+        line-height: 1rem;
+        text-align: center;
       }
     </style>
   </head>
   <body>
-    <header class="topline">
-      <p class="mark"><span>LIREAUTOURDUMONDE</span><span>protected client preview</span></p>
-      <?php if ($status === 200 && $clientName !== ''): ?><p class="client"><?= la_h($clientName) ?></p><?php endif; ?>
-    </header>
-
     <?php if ($status !== 200): ?>
-      <main class="unavailable"><?= la_h($unavailableMessage) ?></main>
+      <main class="preview-notice"><?= la_h($unavailableMessage) ?></main>
     <?php elseif (count($shots) === 0): ?>
-      <main class="empty">Images are being prepared. Please return shortly.</main>
+      <main class="preview-notice">Images are being prepared. Please return shortly.</main>
     <?php else: ?>
-      <main class="stream" aria-label="Protected client preview">
+      <main class="preview" aria-label="Protected client preview">
+        <section class="tag-stage tag-stage--opening" aria-label="LIREAUTOURDUMONDE commercial photography project">
+          <p class="project-tag"><span>LIREAUTOURDUMONDE</span><span>commercial photography project</span></p>
+        </section>
+
         <?php foreach ($shots as $index => $shot): ?>
           <?php $mediaKey = la_preview_media_key($token, (string) $shot['id']); ?>
-          <figure class="protected-frame" data-watermark="<?= la_h($watermark) ?>">
+          <figure class="preview-photo">
             <img
               src="<?= la_h($pagePath . '/media/' . $mediaKey . '.jpg') ?>"
               alt=""
@@ -278,7 +299,24 @@ $clientName = $preview ? trim((string) ($preview['clientName'] ?? '')) : '';
               <?= $index === 0 ? 'fetchpriority="high"' : '' ?>
             />
           </figure>
+          <?php if ($index < count($shots) - 1): ?>
+            <section class="tag-stage tag-stage--between" aria-label="LIREAUTOURDUMONDE commercial photography project">
+              <p class="project-tag"><span>LIREAUTOURDUMONDE</span><span>commercial photography project</span></p>
+            </section>
+          <?php endif; ?>
         <?php endforeach; ?>
+
+        <section class="tag-stage tag-stage--final" aria-label="LIREAUTOURDUMONDE commercial photography project">
+          <p class="project-tag"><span>LIREAUTOURDUMONDE</span><span>commercial photography project</span></p>
+          <footer class="preview-footer">
+            <p>LAUNCHED AND CURATED BY ANTON AND <a href="https://photode.ru/">LUCIUS P.</a></p>
+            <nav aria-label="LIREAUTOURDUMONDE contact links">
+              <a href="https://t.me/lireautourdu">TELEGRAM</a>
+              <a href="https://www.instagram.com/astaroh/">INSTAGRAM</a>
+              <a href="mailto:inbox@lireautour.ru">EMAIL</a>
+            </nav>
+          </footer>
+        </section>
       </main>
     <?php endif; ?>
 

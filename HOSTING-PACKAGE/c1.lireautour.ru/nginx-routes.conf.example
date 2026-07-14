@@ -1,0 +1,6 @@
+
+# Paste inside this C-domain server block when Nginx does not read .htaccess.
+location ~ ^/(?:config\.deploy\.php|lib\.php)$ { deny all; }
+location / {
+    try_files $uri $uri/ /public.php?$query_string;
+}

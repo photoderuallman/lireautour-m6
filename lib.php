@@ -21,6 +21,12 @@ function la_default_c_topics(): array
 
 function la_root(): string
 {
+    $configured = defined('LIREAUTOUR_STORAGE_ROOT')
+        ? (string) constant('LIREAUTOUR_STORAGE_ROOT')
+        : (string) (getenv('LIREAUTOUR_STORAGE_ROOT') ?: '');
+    if (trim($configured) !== '') {
+        return rtrim(str_replace('\\', '/', $configured), '/');
+    }
     return __DIR__;
 }
 
@@ -51,6 +57,40 @@ function la_public_url(string $path): string
     $forwarded = strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''));
     $isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') || $forwarded === 'https';
     return ($isHttps ? 'https://' : 'http://') . $host . $publicPath;
+}
+
+function la_media_url($value): string
+{
+    $url = trim((string) $value);
+    if ($url === '' || preg_match('#^(?:https?:|data:)#i', $url)) {
+        return $url;
+    }
+
+    $base = defined('LIREAUTOUR_MEDIA_BASE_URL')
+        ? (string) constant('LIREAUTOUR_MEDIA_BASE_URL')
+        : (string) (getenv('LIREAUTOUR_MEDIA_BASE_URL') ?: '');
+    if (trim($base) === '') {
+        return $url;
+    }
+
+    $path = '/' . ltrim($url, '/');
+    if (!str_starts_with($path, '/uploads/')) {
+        return $url;
+    }
+
+    return rtrim($base, '/') . $path;
+}
+
+function la_preview_public_url(string $token): string
+{
+    $base = defined('LIREAUTOUR_PREVIEW_BASE_URL')
+        ? (string) constant('LIREAUTOUR_PREVIEW_BASE_URL')
+        : (string) (getenv('LIREAUTOUR_PREVIEW_BASE_URL') ?: '');
+    $path = '/' . rawurlencode($token);
+    if (trim($base) !== '') {
+        return rtrim($base, '/') . $path;
+    }
+    return la_public_url($path);
 }
 
 function la_data_dir(): string
@@ -105,7 +145,6 @@ function la_default_c_profiles(): array
             'topic' => $topics[$id] ?? '',
             'published' => $id === 'c1',
             'description' => $id === 'c1' ? 'interior photography collection' : '',
-            'featuredClientIds' => [],
             'shotIds' => [],
         ];
     }
@@ -164,16 +203,11 @@ function la_read_store(): array
         $exists = false;
         foreach ($data['cProfiles'] as &$profile) {
             if (($profile['id'] ?? '') === $defaultProfile['id']) {
+                $profile['topic'] = (string) ($defaultProfile['topic'] ?? '');
                 if (!array_key_exists('description', $profile)) {
                     $profile['description'] = (string) ($profile['vibe'] ?? $defaultProfile['description']);
                 }
-                if (!array_key_exists('topic', $profile)) {
-                    $profile['topic'] = (string) ($defaultProfile['topic'] ?? '');
-                }
-                if (!array_key_exists('featuredClientIds', $profile)) {
-                    $profile['featuredClientIds'] = [];
-                }
-                unset($profile['vibe'], $profile['bottomText']);
+                unset($profile['vibe'], $profile['bottomText'], $profile['featuredClientIds']);
                 $exists = true;
                 break;
             }
@@ -191,22 +225,27 @@ function la_read_store(): array
     }
 
     foreach ($data['pitches'] as &$pitch) {
+        $parent = $profileMap[(string) ($pitch['parentC'] ?? '')] ?? [];
+        $pitch['topic'] = (string) ($parent['topic'] ?? '');
         if (!array_key_exists('description', $pitch)) {
             $pitch['description'] = (string) ($pitch['contextNote'] ?? '');
         }
-        if (!array_key_exists('featuredClientIds', $pitch)) {
-            $pitch['featuredClientIds'] = [];
-        }
-        if (!array_key_exists('topic', $pitch)) {
-            $parent = $profileMap[(string) ($pitch['parentC'] ?? '')] ?? [];
-            $pitch['topic'] = (string) ($parent['topic'] ?? '');
-        }
-        unset($pitch['contextNote'], $pitch['bottomText'], $pitch['internalTitle']);
+        unset($pitch['contextNote'], $pitch['bottomText'], $pitch['internalTitle'], $pitch['featuredClientIds']);
     }
     unset($pitch);
 
+    $usedPreviewNames = [];
     foreach ($data['previews'] as &$preview) {
         $preview = la_normalize_preview($preview);
+        $baseName = la_preview_name((string) ($preview['clientName'] ?? ''));
+        $previewName = $baseName;
+        $suffix = 2;
+        while (isset($usedPreviewNames[mb_strtolower($previewName, 'UTF-8')])) {
+            $previewName = $baseName . '_' . $suffix;
+            $suffix++;
+        }
+        $preview['token'] = $previewName;
+        $usedPreviewNames[mb_strtolower($previewName, 'UTF-8')] = true;
     }
     unset($preview);
 
@@ -326,6 +365,43 @@ function la_slug(string $slug): string
     return $slug;
 }
 
+function la_preview_name(string $value): string
+{
+    $value = preg_replace('/\s+/u', '_', trim($value)) ?: '';
+    $value = preg_replace('/[^\p{L}\p{N}_-]+/u', '', $value) ?: '';
+    $value = preg_replace('/_+/u', '_', $value) ?: '';
+    $value = trim($value, '_-');
+    if ($value === '') {
+        $value = 'Preview';
+    }
+    return mb_substr($value, 0, 100, 'UTF-8');
+}
+
+function la_unique_preview_name(string $clientName, array $previews, string $ignoreId = ''): string
+{
+    $baseName = la_preview_name($clientName);
+    $used = [];
+    foreach ($previews as $preview) {
+        if ($ignoreId !== '' && (string) ($preview['id'] ?? '') === $ignoreId) {
+            continue;
+        }
+        $name = la_preview_name((string) ($preview['clientName'] ?? ''));
+        $used[mb_strtolower($name, 'UTF-8')] = true;
+        $stored = trim((string) ($preview['token'] ?? ''));
+        if ($stored !== '') {
+            $used[mb_strtolower($stored, 'UTF-8')] = true;
+        }
+    }
+
+    $candidate = $baseName;
+    $suffix = 2;
+    while (isset($used[mb_strtolower($candidate, 'UTF-8')])) {
+        $candidate = $baseName . '_' . $suffix;
+        $suffix++;
+    }
+    return $candidate;
+}
+
 function la_preview_token(): string
 {
     return rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
@@ -343,7 +419,7 @@ function la_normalize_preview(array $preview): array
     $preview['id'] = trim((string) ($preview['id'] ?? '')) ?: la_uuid();
     $clientName = preg_replace('/\s+/u', ' ', trim((string) ($preview['clientName'] ?? '')));
     $preview['clientName'] = is_string($clientName) ? $clientName : trim((string) ($preview['clientName'] ?? ''));
-    $preview['token'] = trim((string) ($preview['token'] ?? '')) ?: la_preview_token();
+    $preview['token'] = trim((string) ($preview['token'] ?? '')) ?: la_preview_name($preview['clientName']);
     $preview['sourceYandexUrl'] = trim((string) ($preview['sourceYandexUrl'] ?? ($preview['folderUrl'] ?? '')));
     $preview['shotIds'] = la_unique_strings($preview['shotIds'] ?? []);
     $preview['createdAt'] = $createdAt;
@@ -352,13 +428,12 @@ function la_normalize_preview(array $preview): array
     $preview['published'] = array_key_exists('published', $preview) ? (bool) $preview['published'] : true;
     $preview['revoked'] = (bool) ($preview['revoked'] ?? false);
     $preview['revokedAt'] = !empty($preview['revokedAt']) ? (string) $preview['revokedAt'] : null;
-    $preview['watermarkLabel'] = trim((string) ($preview['watermarkLabel'] ?? '')) ?: 'LIREAUTOURDUMONDE';
     $preview['allowDownload'] = false;
     $preview['syncStatus'] = $status;
     $preview['syncError'] = trim((string) ($preview['syncError'] ?? ''));
     $preview['lastSyncedAt'] = !empty($preview['lastSyncedAt']) ? (string) $preview['lastSyncedAt'] : null;
     $preview['sourceItems'] = array_values(is_array($preview['sourceItems'] ?? null) ? $preview['sourceItems'] : []);
-    unset($preview['folderUrl']);
+    unset($preview['folderUrl'], $preview['watermarkLabel']);
 
     return $preview;
 }
@@ -370,7 +445,7 @@ function la_public_preview(array $preview): array
         'id' => $preview['id'],
         'clientName' => $preview['clientName'],
         'token' => $preview['token'],
-        'publicUrl' => la_public_url('/preview/' . rawurlencode((string) $preview['token'])),
+        'publicUrl' => la_preview_public_url((string) $preview['token']),
         'sourceConfigured' => $preview['sourceYandexUrl'] !== '',
         'shotIds' => $preview['shotIds'],
         'createdAt' => $preview['createdAt'],
@@ -379,7 +454,6 @@ function la_public_preview(array $preview): array
         'published' => $preview['published'],
         'revoked' => $preview['revoked'],
         'revokedAt' => $preview['revokedAt'],
-        'watermarkLabel' => $preview['watermarkLabel'],
         'allowDownload' => false,
         'syncStatus' => $preview['syncStatus'],
         'syncError' => $preview['syncError'],
@@ -444,6 +518,27 @@ function la_normalize_assignments(array $data): array
     return $data;
 }
 
+function la_cleanup_unused_shots(array $data, ?int $now = null): array
+{
+    $data = la_normalize_assignments($data);
+    $threshold = ($now ?? time()) - 14 * 24 * 60 * 60;
+    $keep = [];
+    $deleted = [];
+
+    foreach ($data['shots'] as $shot) {
+        $unusedSince = $shot['unusedSince'] ?? null;
+        if (is_string($unusedSince) && strtotime($unusedSince) < $threshold) {
+            la_delete_files_for_shot($shot);
+            $deleted[] = (string) ($shot['id'] ?? '');
+        } else {
+            $keep[] = $shot;
+        }
+    }
+
+    $data['shots'] = $keep;
+    return [$data, $deleted];
+}
+
 function la_update_pitch_reviews(array $data): array
 {
     $now = time();
@@ -481,7 +576,6 @@ function la_make_pitch(string $parentC, string $slug, ?array $sourceData = null)
         'allowLireautourRootLink' => (bool) ($parentProfile['allowLireautourRootLink'] ?? true),
         'allowCRootLink' => (bool) ($parentProfile['allowCRootLink'] ?? true),
         'description' => (string) ($parentProfile['description'] ?? ''),
-        'featuredClientIds' => array_slice($parentProfile['featuredClientIds'] ?? [], 0, 5),
         'shotIds' => la_unique_strings($parentProfile['shotIds'] ?? []),
         'launchedAt' => $now,
         'needsReview' => false,
@@ -501,30 +595,6 @@ function la_client_map(array $clients): array
     return $map;
 }
 
-function la_clients_for_shots(array $shotIds, array $shotMap, array $clientMap): array
-{
-    $clients = [];
-    $seen = [];
-    foreach ($shotIds as $shotId) {
-        $shot = $shotMap[(string) $shotId] ?? null;
-        $clientId = is_array($shot) ? (string) ($shot['clientId'] ?? '') : '';
-        $clientName = is_array($shot) ? trim((string) ($shot['clientName'] ?? '')) : '';
-
-        if ($clientId !== '' && isset($clientMap[$clientId]) && !isset($seen[$clientId])) {
-            $seen[$clientId] = true;
-            $clients[] = $clientMap[$clientId];
-        } elseif ($clientId !== '' && $clientName !== '' && !isset($seen[$clientId])) {
-            $seen[$clientId] = true;
-            $clients[] = [
-                'id' => $clientId,
-                'name' => $clientName,
-                'removedFromBank' => true,
-            ];
-        }
-    }
-    return $clients;
-}
-
 function la_client_name_for_shot(array $shot, array $clientMap): string
 {
     $clientId = (string) ($shot['clientId'] ?? '');
@@ -535,38 +605,6 @@ function la_client_name_for_shot(array $shot, array $clientMap): string
     return trim((string) ($shot['clientName'] ?? ''));
 }
 
-function la_filter_featured_clients(array $featuredClientIds, array $availableClients): array
-{
-    $available = [];
-    foreach ($availableClients as $client) {
-        $available[(string) ($client['id'] ?? '')] = $client;
-    }
-
-    $result = [];
-    foreach (la_unique_strings($featuredClientIds) as $clientId) {
-        if (isset($available[$clientId])) {
-            $result[] = $available[$clientId];
-        }
-        if (count($result) >= 5) {
-            break;
-        }
-    }
-
-    return $result;
-}
-
-function la_clients_line(array $clients): string
-{
-    if (count($clients) === 0) {
-        return '';
-    }
-
-    $names = array_map(static function (array $client): string {
-        return la_lower((string) ($client['name'] ?? ''));
-    }, $clients);
-
-    return 'compiled from essentials for ' . implode(', ', $names) . ', etc.';
-}
 
 function la_lower(string $value): string
 {
@@ -937,66 +975,7 @@ function la_yandex_download_url(string $publicUrl, array $item): string
     return $href;
 }
 
-function la_preview_watermark_text(string $label): string
-{
-    $label = preg_replace('/\s+/u', ' ', trim($label)) ?: 'LIREAUTOURDUMONDE';
-    if (function_exists('mb_strtoupper')) {
-        $label = mb_strtoupper($label, 'UTF-8');
-        return mb_substr($label, 0, 80, 'UTF-8');
-    }
-    return substr(strtoupper($label), 0, 80);
-}
-
-function la_apply_preview_watermark($canvas, string $label): void
-{
-    $width = imagesx($canvas);
-    $height = imagesy($canvas);
-    $text = la_preview_watermark_text($label);
-    imagealphablending($canvas, true);
-
-    $fontPath = la_root() . '/AeonikTRIAL-SemiBold.otf';
-    $usedTtf = false;
-    if (function_exists('imagettftext') && function_exists('imagettfbbox') && is_file($fontPath)) {
-        $fontSize = max(15, min(38, (int) round($width / 50)));
-        $box = @imagettfbbox($fontSize, 0, $fontPath, $text);
-        while (is_array($box) && abs((int) $box[2] - (int) $box[0]) > ($width * 0.88) && $fontSize > 10) {
-            $fontSize--;
-            $box = @imagettfbbox($fontSize, 0, $fontPath, $text);
-        }
-        if (is_array($box)) {
-            $textWidth = abs((int) $box[2] - (int) $box[0]);
-            $textHeight = abs((int) $box[7] - (int) $box[1]);
-            $x = max(16, (int) round(($width - $textWidth) / 2));
-            $shadow = imagecolorallocatealpha($canvas, 0, 0, 0, 86);
-            $white = imagecolorallocatealpha($canvas, 255, 255, 255, 76);
-            $drawn = false;
-            foreach ([0.28, 0.55, 0.82] as $position) {
-                $y = max($textHeight + 10, (int) round($height * $position));
-                @imagettftext($canvas, $fontSize, 0, $x + 2, $y + 2, $shadow, $fontPath, $text);
-                if (@imagettftext($canvas, $fontSize, 0, $x, $y, $white, $fontPath, $text) !== false) {
-                    $drawn = true;
-                }
-            }
-            $usedTtf = $drawn;
-        }
-    }
-
-    $bandHeight = max(30, (int) round($height * 0.038));
-    $band = imagecolorallocatealpha($canvas, 0, 0, 0, 54);
-    imagefilledrectangle($canvas, 0, $height - $bandHeight, $width, $height, $band);
-    if (!$usedTtf) {
-        $font = 5;
-        $safeText = preg_replace('/[^A-Z0-9 ._-]/', '', $text) ?: 'LIREAUTOURDUMONDE';
-        $maxCharacters = max(1, (int) floor(($width - 16) / imagefontwidth($font)));
-        $safeText = substr($safeText, 0, $maxCharacters);
-        $textWidth = imagefontwidth($font) * strlen($safeText);
-        $x = max(8, (int) round(($width - $textWidth) / 2));
-        $y = max(0, $height - $bandHeight + (int) round(($bandHeight - imagefontheight($font)) / 2));
-        imagestring($canvas, $font, $x, $y, $safeText, imagecolorallocate($canvas, 255, 255, 255));
-    }
-}
-
-function la_write_preview_derivative($source, string $target, int $maxWidth, int $quality, string $watermark): array
+function la_write_preview_derivative($source, string $target, int $maxWidth, int $quality): array
 {
     $width = imagesx($source);
     $height = imagesy($source);
@@ -1008,8 +987,6 @@ function la_write_preview_derivative($source, string $target, int $maxWidth, int
     $white = imagecolorallocate($canvas, 255, 255, 255);
     imagefill($canvas, 0, 0, $white);
     imagecopyresampled($canvas, $source, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height);
-    la_apply_preview_watermark($canvas, $watermark);
-
     if (!imagejpeg($canvas, $target, $quality)) {
         imagedestroy($canvas);
         throw new RuntimeException('A protected preview derivative could not be written.');
@@ -1018,7 +995,7 @@ function la_write_preview_derivative($source, string $target, int $maxWidth, int
     return ['width' => $targetWidth, 'height' => $targetHeight];
 }
 
-function la_create_preview_shot(string $bytes, string $filename, string $clientName, string $previewId, string $watermark): array
+function la_create_preview_shot(string $bytes, string $filename, string $clientName, string $previewId): array
 {
     if (!extension_loaded('gd') || !function_exists('imagecreatefromstring')) {
         throw new RuntimeException('PHP GD is required to create protected preview images.');
@@ -1061,8 +1038,8 @@ function la_create_preview_shot(string $bytes, string $filename, string $clientN
     $thumbPath = la_preview_derivatives_dir() . '/' . $thumbName;
 
     try {
-        $large = la_write_preview_derivative($source, $largePath, 2000, 84, $watermark);
-        la_write_preview_derivative($source, $thumbPath, 560, 76, $watermark);
+        $large = la_write_preview_derivative($source, $largePath, 2000, 84);
+        la_write_preview_derivative($source, $thumbPath, 560, 76);
     } catch (Throwable $error) {
         @unlink($largePath);
         @unlink($thumbPath);
@@ -1095,7 +1072,7 @@ function la_yandex_item_key(array $item): string
     return hash('sha256', $path);
 }
 
-function la_yandex_item_version(array $item, string $watermark): string
+function la_yandex_item_version(array $item): string
 {
     $version = [
         'sha256' => (string) ($item['sha256'] ?? ''),
@@ -1103,7 +1080,7 @@ function la_yandex_item_version(array $item, string $watermark): string
         'revision' => (string) ($item['revision'] ?? ''),
         'modified' => (string) ($item['modified'] ?? ''),
         'size' => (int) ($item['size'] ?? 0),
-        'watermark' => la_preview_watermark_text($watermark),
+        'previewRenderer' => 'css-overlay-v1',
     ];
     return hash('sha256', json_encode($version, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 }
@@ -1127,12 +1104,12 @@ function la_sync_preview_data(array $data, string $previewId): array
 
     $newShotIds = [];
     $newSourceItems = [];
-    $createdShots = [];
+    $skippedItems = 0;
 
-    try {
-        foreach ($items as $item) {
+    foreach ($items as $item) {
+        try {
             $sourceKey = la_yandex_item_key($item);
-            $version = la_yandex_item_version($item, (string) $preview['watermarkLabel']);
+            $version = la_yandex_item_version($item);
             $existing = $existingItems[$sourceKey] ?? null;
             $shotId = is_array($existing) ? (string) ($existing['shotId'] ?? '') : '';
 
@@ -1143,11 +1120,9 @@ function la_sync_preview_data(array $data, string $previewId): array
                     $bytes,
                     (string) ($item['name'] ?? 'preview-image'),
                     (string) $preview['clientName'],
-                    (string) $preview['id'],
-                    (string) $preview['watermarkLabel']
+                    (string) $preview['id']
                 );
                 $data['shots'][] = $shot;
-                $createdShots[] = $shot;
                 $shotMap[$shot['id']] = $shot;
                 $shotId = (string) $shot['id'];
             }
@@ -1158,12 +1133,13 @@ function la_sync_preview_data(array $data, string $previewId): array
                 'version' => $version,
                 'shotId' => $shotId,
             ];
+        } catch (Throwable $error) {
+            $skippedItems++;
         }
-    } catch (Throwable $error) {
-        foreach ($createdShots as $createdShot) {
-            la_delete_files_for_shot($createdShot);
-        }
-        throw $error;
+    }
+
+    if (count($newShotIds) === 0) {
+        throw new RuntimeException('No supported images were found in this preview source.');
     }
 
     foreach ($data['shots'] as &$shot) {
@@ -1177,7 +1153,7 @@ function la_sync_preview_data(array $data, string $previewId): array
     $preview['shotIds'] = la_unique_strings($newShotIds);
     $preview['sourceItems'] = $newSourceItems;
     $preview['syncStatus'] = 'ready';
-    $preview['syncError'] = '';
+    $preview['syncError'] = $skippedItems > 0 ? 'Skipped ' . $skippedItems . ' unsupported source image' . ($skippedItems === 1 ? '' : 's') . '.' : '';
     $preview['lastSyncedAt'] = $now;
     $preview['updatedAt'] = $now;
     $data['previews'][$index] = $preview;
