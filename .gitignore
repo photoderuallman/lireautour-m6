@@ -11,5 +11,9 @@ data/store.json
 uploads/originals/
 uploads/derivatives/
 auth/config.local.php
+yandex.config.local.php
+data/storage-usage.json
 data/*.sqlite
 data/*.sqlite-*
+data/yandex-oauth.json
+data/yandex-oauth-pending.json

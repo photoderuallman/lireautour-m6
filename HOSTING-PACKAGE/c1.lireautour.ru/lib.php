@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 date_default_timezone_set('UTC');
 
+final class LaStoreConflictException extends RuntimeException
+{
+}
+
 function la_c_ids(): array
 {
     return ['c1', 'c2', 'c3', 'c4', 'c5'];
@@ -11,11 +15,11 @@ function la_c_ids(): array
 function la_default_c_topics(): array
 {
     return [
-        'c1' => 'INTERIORS',
+        'c1' => 'INTERIOR',
         'c2' => 'ARCHITECTURE',
-        'c3' => 'INDUSTRIAL',
-        'c4' => 'HOSPITALITY',
-        'c5' => 'OBJECTS',
+        'c3' => 'OUTDOOR',
+        'c4' => 'FOOD',
+        'c5' => 'ART',
     ];
 }
 
@@ -118,9 +122,19 @@ function la_preview_derivatives_dir(): string
     return la_derivatives_dir() . '/previews';
 }
 
+function la_import_temp_dir(): string
+{
+    return la_data_dir() . '/imports';
+}
+
 function la_store_path(): string
 {
     return la_data_dir() . '/store.json';
+}
+
+function la_store_lock_path(): string
+{
+    return la_data_dir() . '/.store.lock';
 }
 
 function la_now(): string
@@ -166,20 +180,29 @@ function la_default_clients(): array
 
 function la_ensure_storage(): void
 {
-    foreach ([la_data_dir(), la_upload_dir(), la_originals_dir(), la_derivatives_dir(), la_preview_derivatives_dir()] as $dir) {
+    foreach ([la_data_dir(), la_upload_dir(), la_originals_dir(), la_derivatives_dir(), la_preview_derivatives_dir(), la_import_temp_dir()] as $dir) {
         if (!is_dir($dir)) {
             mkdir($dir, 0775, true);
         }
     }
 
     if (!file_exists(la_store_path())) {
-        la_write_store([
-            'shots' => [],
-            'cProfiles' => la_default_c_profiles(),
-            'pitches' => [],
-            'previews' => [],
-            'clients' => la_default_clients(),
-        ]);
+        try {
+            la_write_store([
+                'shots' => [],
+                'cProfiles' => la_default_c_profiles(),
+                'pitches' => [],
+                'previews' => [],
+                'clients' => la_default_clients(),
+                'yandexImports' => [],
+            ]);
+        } catch (LaStoreConflictException $error) {
+            // Another first request initialized the same store while this one
+            // waited for the creation lock.
+            if (!is_file(la_store_path())) {
+                throw $error;
+            }
+        }
     }
 }
 
@@ -187,6 +210,9 @@ function la_read_store(): array
 {
     la_ensure_storage();
     $raw = file_get_contents(la_store_path());
+    if (!is_string($raw)) {
+        throw new RuntimeException('Could not read the content store.');
+    }
     $data = json_decode($raw ?: '', true);
 
     if (!is_array($data)) {
@@ -198,6 +224,7 @@ function la_read_store(): array
     $data['previews'] = array_values($data['previews'] ?? []);
     $data['cProfiles'] = array_values($data['cProfiles'] ?? []);
     $data['clients'] = array_values($data['clients'] ?? []);
+    $data['yandexImports'] = array_values($data['yandexImports'] ?? []);
 
     foreach (la_default_c_profiles() as $defaultProfile) {
         $exists = false;
@@ -269,6 +296,9 @@ function la_read_store(): array
         return strcmp((string) ($a['id'] ?? ''), (string) ($b['id'] ?? ''));
     });
 
+    // Internal optimistic-concurrency token. Public state builders only expose
+    // named fields, and la_write_store removes this key before serialization.
+    $data['_storeRevision'] = hash('sha256', $raw);
     return $data;
 }
 
@@ -278,13 +308,53 @@ function la_write_store(array $data): void
         mkdir(la_data_dir(), 0775, true);
     }
 
-    unset($data['passkeys']);
+    $expectedRevision = is_string($data['_storeRevision'] ?? null)
+        ? (string) $data['_storeRevision']
+        : null;
+    unset($data['passkeys'], $data['_storeRevision']);
+    $encoded = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if (!is_string($encoded)) {
+        throw new RuntimeException('Could not encode the content store.');
+    }
 
-    file_put_contents(
-        la_store_path(),
-        json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-        LOCK_EX
-    );
+    $lock = fopen(la_store_lock_path(), 'c');
+    if ($lock === false || !flock($lock, LOCK_EX)) {
+        if (is_resource($lock)) {
+            fclose($lock);
+        }
+        throw new RuntimeException('Could not lock the content store.');
+    }
+    @chmod(la_store_lock_path(), 0640);
+
+    $temporary = '';
+    try {
+        $storeExists = is_file(la_store_path());
+        if ($expectedRevision === null && $storeExists) {
+            throw new LaStoreConflictException('The content store changed. Retry the action.');
+        }
+        if ($expectedRevision !== null) {
+            $currentRaw = file_get_contents(la_store_path());
+            if (!is_string($currentRaw) || !hash_equals($expectedRevision, hash('sha256', $currentRaw))) {
+                throw new LaStoreConflictException('The content store changed. Retry the action.');
+            }
+        }
+
+        $temporary = la_data_dir() . '/.store-' . bin2hex(random_bytes(6)) . '.tmp';
+        if (file_put_contents($temporary, $encoded, LOCK_EX) === false) {
+            throw new RuntimeException('Could not write the content store.');
+        }
+        @chmod($temporary, 0640);
+        if (!rename($temporary, la_store_path())) {
+            throw new RuntimeException('Could not replace the content store.');
+        }
+        $temporary = '';
+    } finally {
+        if ($temporary !== '' && is_file($temporary)) {
+            @unlink($temporary);
+        }
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
 }
 
 function la_public_state(array $data): array
@@ -524,19 +594,21 @@ function la_cleanup_unused_shots(array $data, ?int $now = null): array
     $threshold = ($now ?? time()) - 14 * 24 * 60 * 60;
     $keep = [];
     $deleted = [];
+    $deletedShots = [];
 
     foreach ($data['shots'] as $shot) {
         $unusedSince = $shot['unusedSince'] ?? null;
-        if (is_string($unusedSince) && strtotime($unusedSince) < $threshold) {
-            la_delete_files_for_shot($shot);
+        $unusedTimestamp = is_string($unusedSince) ? strtotime($unusedSince) : false;
+        if ($unusedTimestamp !== false && $unusedTimestamp < $threshold) {
             $deleted[] = (string) ($shot['id'] ?? '');
+            $deletedShots[] = $shot;
         } else {
             $keep[] = $shot;
         }
     }
 
     $data['shots'] = $keep;
-    return [$data, $deleted];
+    return [$data, $deleted, $deletedShots];
 }
 
 function la_update_pitch_reviews(array $data): array
@@ -630,6 +702,7 @@ function la_delete_public_file($url): void
 function la_delete_files_for_shot(array $shot): void
 {
     la_delete_public_file($shot['imageUrl'] ?? null);
+    la_delete_public_file($shot['mobileUrl'] ?? null);
     la_delete_public_file($shot['thumbUrl'] ?? null);
 
     $stored = $shot['originalStoredName'] ?? null;
@@ -650,15 +723,29 @@ function la_apply_exif_orientation($image, string $source)
     $exif = @exif_read_data($source);
     $orientation = is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
 
-    if ($orientation === 3) {
+    if ($orientation === 2 && function_exists('imageflip')) {
+        imageflip($image, IMG_FLIP_HORIZONTAL);
+    } elseif ($orientation === 3) {
         $rotated = imagerotate($image, 180, 0);
         return $rotated ?: $image;
-    }
-    if ($orientation === 6) {
+    } elseif ($orientation === 4 && function_exists('imageflip')) {
+        imageflip($image, IMG_FLIP_VERTICAL);
+    } elseif ($orientation === 5) {
+        if (function_exists('imageflip')) {
+            imageflip($image, IMG_FLIP_HORIZONTAL);
+        }
         $rotated = imagerotate($image, -90, 0);
         return $rotated ?: $image;
-    }
-    if ($orientation === 8) {
+    } elseif ($orientation === 6) {
+        $rotated = imagerotate($image, -90, 0);
+        return $rotated ?: $image;
+    } elseif ($orientation === 7) {
+        if (function_exists('imageflip')) {
+            imageflip($image, IMG_FLIP_HORIZONTAL);
+        }
+        $rotated = imagerotate($image, 90, 0);
+        return $rotated ?: $image;
+    } elseif ($orientation === 8) {
         $rotated = imagerotate($image, 90, 0);
         return $rotated ?: $image;
     }
@@ -666,44 +753,345 @@ function la_apply_exif_orientation($image, string $source)
     return $image;
 }
 
-function la_create_jpeg_derivative(string $source, string $target, int $maxWidth, int $jpegQuality): array
+function la_normalize_photo_mime(string $mime): string
 {
-    if (!extension_loaded('gd') || !function_exists('imagecreatefromjpeg')) {
-        la_error('PHP GD extension is required for image processing.', 500);
+    $mime = strtolower(trim($mime));
+    return match ($mime) {
+        'image/jpg', 'image/pjpeg' => 'image/jpeg',
+        'image/x-png' => 'image/png',
+        'image/x-tiff', 'application/tiff' => 'image/tiff',
+        default => $mime,
+    };
+}
+
+function la_supported_photo_mimes(): array
+{
+    return ['image/jpeg', 'image/png', 'image/tiff'];
+}
+
+/**
+ * Inspect source bytes instead of trusting a browser MIME or filename.
+ */
+function la_photo_source_info(string $source): array
+{
+    $info = @getimagesize($source);
+    if (!is_array($info)) {
+        throw new RuntimeException('The selected file is not a readable image.');
     }
 
-    $info = getimagesize($source);
-    if (!$info || ($info['mime'] ?? '') !== 'image/jpeg') {
-        la_error('Only JPEG uploads are supported.');
+    $mime = la_normalize_photo_mime((string) ($info['mime'] ?? ''));
+    if (!in_array($mime, la_supported_photo_mimes(), true)) {
+        throw new RuntimeException('Only JPEG, PNG, and TIFF images are supported.');
     }
 
-    $image = imagecreatefromjpeg($source);
+    $width = (int) ($info[0] ?? 0);
+    $height = (int) ($info[1] ?? 0);
+    if ($width < 1 || $height < 1 || $height > intdiv(100_000_000, max(1, $width))) {
+        throw new RuntimeException('The selected image has unsupported dimensions.');
+    }
+
+    return [
+        'mime' => $mime,
+        'width' => $width,
+        'height' => $height,
+    ];
+}
+
+function la_imagemagick_binary(): ?string
+{
+    static $binary = false;
+    if ($binary !== false) {
+        return $binary !== '' ? $binary : null;
+    }
+    $binary = '';
+    if (!function_exists('exec')) {
+        return null;
+    }
+    foreach (['/usr/bin/convert', '/usr/local/bin/convert', '/opt/homebrew/bin/convert'] as $candidate) {
+        if (is_file($candidate) && is_executable($candidate)) {
+            $binary = $candidate;
+            break;
+        }
+    }
+    return $binary !== '' ? $binary : null;
+}
+
+function la_assert_photo_decoder_available(string $mime): void
+{
+    $mime = la_normalize_photo_mime($mime);
+    if (la_imagemagick_binary() !== null) {
+        return;
+    }
+    if ($mime === 'image/jpeg' && extension_loaded('gd') && function_exists('imagecreatefromjpeg')) {
+        return;
+    }
+    if ($mime === 'image/png' && extension_loaded('gd') && function_exists('imagecreatefrompng')) {
+        return;
+    }
+    if ($mime === 'image/tiff') {
+        throw new RuntimeException('TIFF processing requires ImageMagick on the server.');
+    }
+    throw new RuntimeException('The server cannot process this image format.');
+}
+
+function la_derivative_result(string $target, int $maxBytes): ?array
+{
+    clearstatcache(true, $target);
+    $bytes = is_file($target) ? (int) filesize($target) : 0;
+    $info = $bytes > 0 ? @getimagesize($target) : false;
+    if (!is_array($info) || la_normalize_photo_mime((string) ($info['mime'] ?? '')) !== 'image/jpeg') {
+        return null;
+    }
+    return [
+        'width' => (int) ($info[0] ?? 0),
+        'height' => (int) ($info[1] ?? 0),
+        'bytes' => $bytes,
+        'withinLimit' => $bytes <= $maxBytes,
+    ];
+}
+
+function la_create_bounded_jpeg_with_imagemagick(
+    string $binary,
+    string $source,
+    string $target,
+    int $maxWidth,
+    int $maxBytes,
+    array $qualitySteps
+): array {
+    $sourceInfo = la_photo_source_info($source);
+    $width = min((int) $sourceInfo['width'], max(1, $maxWidth));
+    $lastError = '';
+    $lastResult = null;
+    @putenv('MAGICK_TMPDIR=' . la_import_temp_dir());
+
+    for ($pass = 0; $pass < 6; $pass++) {
+        foreach ($qualitySteps as $quality) {
+            $temporary = $target . '.candidate-' . bin2hex(random_bytes(4));
+            $command = implode(' ', [
+                escapeshellarg($binary),
+                '-limit memory 256MiB',
+                '-limit map 768MiB',
+                '-limit disk 2GiB',
+                '-limit time 240',
+                escapeshellarg($source . '[0]'),
+                '-auto-orient',
+                '-intent perceptual',
+                '-black-point-compensation',
+                '-colorspace sRGB',
+                '-background white',
+                '-alpha remove',
+                '-alpha off',
+                '-strip',
+                '-resize ' . escapeshellarg($width . 'x>'),
+                '-sampling-factor 4:2:0',
+                '-interlace Plane',
+                '-quality ' . (int) $quality,
+                escapeshellarg('jpg:' . $temporary),
+            ]);
+            $output = [];
+            $exitCode = 1;
+            @exec($command . ' 2>&1', $output, $exitCode);
+            $candidate = $exitCode === 0 ? la_derivative_result($temporary, $maxBytes) : null;
+            if ($candidate !== null) {
+                $candidate['quality'] = (int) $quality;
+                $lastResult = $candidate;
+            } elseif ($output) {
+                $lastError = trim(implode(' ', $output));
+            }
+
+            if ($candidate !== null && $candidate['withinLimit']) {
+                if (!@rename($temporary, $target)) {
+                    @unlink($temporary);
+                    throw new RuntimeException('Could not finish the JPEG derivative.');
+                }
+                unset($candidate['withinLimit']);
+                return $candidate;
+            }
+            @unlink($temporary);
+        }
+
+        $nextWidth = (int) floor($width * 0.82);
+        if ($nextWidth >= $width || $nextWidth < 320) {
+            break;
+        }
+        $width = $nextWidth;
+    }
+
+    @unlink($target);
+    $message = 'Could not create a JPEG derivative within its file-size limit.';
+    if ($lastResult === null && $lastError !== '') {
+        $message = 'ImageMagick could not process this image: ' . substr($lastError, 0, 220);
+    }
+    throw new RuntimeException($message);
+}
+
+function la_create_bounded_jpeg_with_gd(
+    string $source,
+    string $target,
+    int $maxWidth,
+    int $maxBytes,
+    array $qualitySteps,
+    string $mime
+): array {
+    if (!extension_loaded('gd')) {
+        throw new RuntimeException('PHP GD extension is required for image processing.');
+    }
+
+    $image = $mime === 'image/png'
+        ? (function_exists('imagecreatefrompng') ? @imagecreatefrompng($source) : false)
+        : (function_exists('imagecreatefromjpeg') ? @imagecreatefromjpeg($source) : false);
     if (!$image) {
-        la_error('Uploaded JPEG cannot be processed.');
+        throw new RuntimeException('The image cannot be decoded.');
     }
 
-    $oriented = la_apply_exif_orientation($image, $source);
-    if ($oriented !== $image) {
-        imagedestroy($image);
-        $image = $oriented;
+    if ($mime === 'image/jpeg') {
+        $oriented = la_apply_exif_orientation($image, $source);
+        if ($oriented !== $image) {
+            imagedestroy($image);
+            $image = $oriented;
+        }
     }
 
-    $width = imagesx($image);
-    $height = imagesy($image);
-    $scale = min(1, $maxWidth / max(1, $width));
-    $targetWidth = max(1, (int) round($width * $scale));
-    $targetHeight = max(1, (int) round($height * $scale));
+    $sourceWidth = imagesx($image);
+    $sourceHeight = imagesy($image);
+    $width = min($sourceWidth, max(1, $maxWidth));
+    $height = max(1, (int) round($sourceHeight * ($width / max(1, $sourceWidth))));
+    $result = null;
 
-    $canvas = imagecreatetruecolor($targetWidth, $targetHeight);
-    $white = imagecolorallocate($canvas, 255, 255, 255);
-    imagefill($canvas, 0, 0, $white);
-    imagecopyresampled($canvas, $image, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height);
-    imagejpeg($canvas, $target, $jpegQuality);
+    for ($pass = 0; $pass < 6; $pass++) {
+        $canvas = imagecreatetruecolor($width, $height);
+        if (!$canvas) {
+            imagedestroy($image);
+            throw new RuntimeException('The image is too large for the server to process.');
+        }
+        $white = imagecolorallocate($canvas, 255, 255, 255);
+        imagefill($canvas, 0, 0, $white);
+        imagealphablending($canvas, true);
+        imagecopyresampled($canvas, $image, 0, 0, 0, 0, $width, $height, $sourceWidth, $sourceHeight);
+
+        foreach ($qualitySteps as $quality) {
+            $temporary = $target . '.candidate-' . bin2hex(random_bytes(4));
+            $written = @imagejpeg($canvas, $temporary, (int) $quality);
+            $candidate = $written ? la_derivative_result($temporary, $maxBytes) : null;
+            if ($candidate !== null) {
+                $candidate['quality'] = (int) $quality;
+                $result = $candidate;
+            }
+            if ($candidate !== null && $candidate['withinLimit']) {
+                imagedestroy($canvas);
+                imagedestroy($image);
+                if (!@rename($temporary, $target)) {
+                    @unlink($temporary);
+                    throw new RuntimeException('Could not finish the JPEG derivative.');
+                }
+                unset($candidate['withinLimit']);
+                return $candidate;
+            }
+            @unlink($temporary);
+        }
+
+        imagedestroy($canvas);
+        $nextWidth = (int) floor($width * 0.82);
+        if ($nextWidth >= $width || $nextWidth < 320) {
+            break;
+        }
+        $width = $nextWidth;
+        $height = max(1, (int) round($sourceHeight * ($width / max(1, $sourceWidth))));
+    }
 
     imagedestroy($image);
-    imagedestroy($canvas);
+    @unlink($target);
+    throw new RuntimeException('Could not create a JPEG derivative within its file-size limit.');
+}
 
-    return ['width' => $targetWidth, 'height' => $targetHeight];
+function la_create_jpeg_derivative(string $source, string $target, int $maxWidth, int $jpegQuality): array
+{
+    try {
+        return la_create_bounded_jpeg_derivative($source, $target, $maxWidth, PHP_INT_MAX, [$jpegQuality]);
+    } catch (Throwable $error) {
+        la_error($error->getMessage(), 400);
+    }
+    return [];
+}
+
+/**
+ * Create a JPEG derivative that is bounded by both pixel width and file size.
+ * The original stays untouched in uploads/originals and is never public.
+ */
+function la_create_bounded_jpeg_derivative(
+    string $source,
+    string $target,
+    int $maxWidth,
+    int $maxBytes,
+    ?array $qualitySteps = null
+): array
+{
+    $qualitySteps = array_values(array_filter(
+        $qualitySteps ?? [92, 88, 84, 80, 76, 72, 68, 64],
+        static fn($quality): bool => is_int($quality) || ctype_digit((string) $quality)
+    ));
+    if (!$qualitySteps) {
+        throw new RuntimeException('JPEG quality settings are invalid.');
+    }
+    $qualitySteps = array_map(static fn($quality): int => max(1, min(100, (int) $quality)), $qualitySteps);
+    $info = la_photo_source_info($source);
+    la_assert_photo_decoder_available((string) $info['mime']);
+    @unlink($target);
+
+    $binary = la_imagemagick_binary();
+    if ($binary !== null) {
+        return la_create_bounded_jpeg_with_imagemagick(
+            $binary,
+            $source,
+            $target,
+            $maxWidth,
+            $maxBytes,
+            $qualitySteps
+        );
+    }
+    return la_create_bounded_jpeg_with_gd(
+        $source,
+        $target,
+        $maxWidth,
+        $maxBytes,
+        $qualitySteps,
+        (string) $info['mime']
+    );
+}
+
+/**
+ * Register an already-stored private original in the central photo bank.
+ * $source is intentionally metadata only: browser clients never receive it.
+ */
+function la_create_photo_bank_shot(string $originalPath, string $filename, array $source = [], string $clientId = '', string $clientName = ''): array
+{
+    if (!is_file($originalPath)) {
+        throw new RuntimeException('Original file is missing.');
+    }
+
+    $id = la_uuid();
+    $baseName = $id . '.jpg';
+    $desktop = la_create_bounded_jpeg_derivative($originalPath, la_derivatives_dir() . '/desktop-' . $baseName, 4600, 5_000_000);
+    $mobile = la_create_bounded_jpeg_derivative($originalPath, la_derivatives_dir() . '/mobile-' . $baseName, 1600, 1_000_000);
+    $mobileUrl = la_public_path('/uploads/derivatives/mobile-' . $baseName);
+
+    return array_merge([
+        'id' => $id,
+        'filename' => $filename,
+        'originalStoredName' => basename($originalPath),
+        'width' => $desktop['width'],
+        'height' => $desktop['height'],
+        'desktopBytes' => $desktop['bytes'],
+        'mobileBytes' => $mobile['bytes'],
+        'originalBytes' => (int) filesize($originalPath),
+        'uploadedAt' => la_now(),
+        'unusedSince' => la_now(),
+        'clientId' => $clientId,
+        'clientName' => $clientName,
+        'imageUrl' => la_public_path('/uploads/derivatives/desktop-' . $baseName),
+        'mobileUrl' => $mobileUrl,
+        'thumbUrl' => $mobileUrl,
+    ], $source);
 }
 
 function la_is_yandex_public_url(string $url): bool

@@ -3,15 +3,23 @@
 
   const C_IDS = ["c1", "c2", "c3", "c4", "c5"];
   const C_TOPICS = {
-    c1: "INTERIORS",
+    c1: "INTERIOR",
     c2: "ARCHITECTURE",
-    c3: "INDUSTRIAL",
-    c4: "HOSPITALITY",
-    c5: "OBJECTS"
+    c3: "OUTDOOR",
+    c4: "FOOD",
+    c5: "ART"
   };
-
   const app = document.getElementById("app");
   if (!app) return;
+
+  const galleryUploadInput = document.createElement("input");
+  galleryUploadInput.type = "file";
+  galleryUploadInput.accept = "image/jpeg,image/png,image/tiff,.jpg,.jpeg,.png,.tif,.tiff";
+  galleryUploadInput.multiple = true;
+  galleryUploadInput.hidden = true;
+  galleryUploadInput.setAttribute("aria-hidden", "true");
+  galleryUploadInput.tabIndex = -1;
+  document.body.append(galleryUploadInput);
 
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || "";
   const demoMode = document.querySelector('meta[name="lireautour-demo"]')?.content === "true";
@@ -33,6 +41,7 @@
   let loading = !demoMode;
   let draggingShotId = "";
   let toastTimer = 0;
+  let importPollTimer = 0;
 
   const ui = {
     navOpen: false,
@@ -48,7 +57,22 @@
     previewStage: "",
     previewStageTone: "",
     uploadActive: false,
-    uploadProgress: 0
+    uploadProgress: 0,
+    uploadCurrent: 0,
+    uploadTotal: 0,
+    uploadStage: "",
+    importPolling: false,
+    appliedReadyCount: null,
+    pendingStateRefresh: false,
+    diskStatus: null,
+    diskLoading: false,
+    diskBrowserOpen: false,
+    diskListing: null,
+    diskSelection: new Map(),
+    diskFolders: new Map(),
+    diskError: "",
+    diskImporting: false,
+    diskConnecting: false
   };
 
   const icons = {
@@ -72,6 +96,7 @@
     sync: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7V3.5L13.5 6A6.5 6.5 0 1 0 16 11"/></svg>',
     external: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 4h5v5M16 4l-7 7M8 5H4.5A1.5 1.5 0 0 0 3 6.5v9A1.5 1.5 0 0 0 4.5 17h9a1.5 1.5 0 0 0 1.5-1.5V12"/></svg>',
     lock: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="8" width="13" height="9" rx="2"/><path d="M6.5 8V6a3.5 3.5 0 0 1 7 0v2"/></svg>'
+    ,disk: '<svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="4.5" rx="6.5" ry="2.5"/><path d="M3.5 4.5v5C3.5 10.9 6.4 12 10 12s6.5-1.1 6.5-2.5v-5M3.5 9.5v5C3.5 15.9 6.4 17 10 17s6.5-1.1 6.5-2.5v-5"/></svg>'
   };
 
   function escapeHtml(value) {
@@ -125,7 +150,7 @@
       .map(decodeURIComponent);
 
     if (!parts.length || parts[0] === "overview") return { page: "overview" };
-    if (["frames", "clients", "previews", "settings"].includes(parts[0])) return { page: parts[0] };
+    if (["frames", "previews", "settings"].includes(parts[0])) return { page: parts[0] };
     if (parts[0] === "preview" && parts[1]) return { page: "preview", id: parts[1] };
     if (parts[0] === "c" && C_IDS.includes(parts[1])) {
       if (parts[2] === "pitch" && parts[3]) return { page: "pitch", cId: parts[1], id: parts[3] };
@@ -307,6 +332,146 @@
     return state.shots.filter((shot) => shot.sourceType !== "preview-yandex" && !shot.protected);
   }
 
+  function formatBytes(value) {
+    const bytes = Number(value || 0);
+    if (!Number.isFinite(bytes) || bytes <= 0) return "—";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    const index = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+    const amount = bytes / (1024 ** index);
+    return `${amount >= 10 || index === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[index]}`;
+  }
+
+  function formatQuota(value) {
+    const bytes = Number(value || 0);
+    const megabytes = bytes / (1024 ** 2);
+    if (!Number.isFinite(megabytes) || megabytes <= 0) return "—";
+    return `${Math.round(megabytes).toLocaleString("en-US")} MB`;
+  }
+
+  function diskSelectedCount() {
+    return ui.diskSelection.size + ui.diskFolders.size;
+  }
+
+  async function loadDiskStatus({ silent = false } = {}) {
+    if (demoMode || ui.diskLoading) return;
+    ui.diskLoading = true;
+    if (!silent) render();
+    try {
+      const status = await request("yandex-status");
+      ui.diskStatus = status;
+      if (ui.appliedReadyCount === null) ui.appliedReadyCount = Number(status.readyCount || 0);
+    } catch (error) {
+      ui.diskError = error.message || "Could not read Disk status.";
+    } finally {
+      ui.diskLoading = false;
+      render();
+    }
+  }
+
+  async function applyImportStatus(status) {
+    if (!status) return;
+    const previouslyActive = hasActiveImports();
+    const readyCount = Number(status.readyCount || 0);
+    if (ui.appliedReadyCount === null) ui.appliedReadyCount = Number(ui.diskStatus?.readyCount || 0);
+    ui.diskStatus = status;
+    const finishedLastActiveJob = previouslyActive && !hasActiveImports();
+    if (readyCount > Number(ui.appliedReadyCount || 0) || finishedLastActiveJob) {
+      try {
+        state = normalizeState(await request("state"));
+        ui.appliedReadyCount = readyCount;
+        ui.pendingStateRefresh = false;
+      } catch {
+        ui.pendingStateRefresh = true;
+      }
+    }
+  }
+
+  async function loadDiskFolder(path = "disk:/", offset = 0) {
+    ui.diskError = "";
+    ui.diskLoading = true;
+    render();
+    try {
+      ui.diskListing = await postJson("yandex-list", { path, offset });
+    } catch (error) {
+      ui.diskError = error.message || "Could not open this Disk folder.";
+    } finally {
+      ui.diskLoading = false;
+      render();
+    }
+  }
+
+  async function openDiskBrowser() {
+    if (!ui.diskStatus) await loadDiskStatus({ silent: true });
+    if (!ui.diskStatus?.configured) {
+      showToast("Yandex Disk setup is not complete yet.", "error", 5000);
+      return;
+    }
+    if (!ui.diskStatus?.connected) {
+      showToast("Request a Yandex code, then paste it in Photos.", "error", 5000);
+      window.requestAnimationFrame(() => app.querySelector('[data-yandex-code]')?.focus());
+      return;
+    }
+    ui.diskBrowserOpen = true;
+    ui.diskSelection = new Map();
+    ui.diskFolders = new Map();
+    ui.diskListing = null;
+    await loadDiskFolder();
+  }
+
+  async function queueDiskImport() {
+    if (ui.diskImporting || !diskSelectedCount()) return;
+    ui.diskImporting = true;
+    render();
+    try {
+      const clientId = app.querySelector("[data-disk-client]")?.value || "";
+      const result = await postJson("yandex-import", {
+        items: [...ui.diskSelection.values()],
+        folderPaths: [...ui.diskFolders.keys()],
+        clientId
+      });
+      await applyImportStatus(result.status);
+      ui.diskBrowserOpen = false;
+      ui.diskSelection = new Map();
+      ui.diskFolders = new Map();
+      const message = result.queued ? `${result.queued} photo${result.queued === 1 ? "" : "s"} queued.` : "Nothing new to import.";
+      showToast(result.skipped ? `${message} ${result.skipped} duplicate${result.skipped === 1 ? "" : "s"} skipped.` : message);
+    } catch (error) {
+      showToast(error.message || "Could not queue import.", "error", 5000);
+    } finally {
+      ui.diskImporting = false;
+      render();
+    }
+  }
+
+  function hasActiveImports() {
+    if (Number(ui.diskStatus?.activeCount || 0) > 0) return true;
+    const jobs = Array.isArray(ui.diskStatus?.jobs) ? ui.diskStatus.jobs : [];
+    return jobs.some((job) => !["Ready", "Error"].includes(job.status || "Queued"));
+  }
+
+  function scheduleImportPoll() {
+    if (demoMode || route.page !== "frames" || (!hasActiveImports() && !ui.pendingStateRefresh)) {
+      if (importPollTimer) window.clearTimeout(importPollTimer);
+      importPollTimer = 0;
+      return;
+    }
+    if (importPollTimer || ui.importPolling) return;
+    importPollTimer = window.setTimeout(async () => {
+      importPollTimer = 0;
+      if (route.page !== "frames") return;
+      ui.importPolling = true;
+      try {
+        const status = await request("yandex-status");
+        await applyImportStatus(status);
+      } catch {
+        // Keep background status refresh quiet; explicit actions still surface errors.
+      } finally {
+        ui.importPolling = false;
+        render();
+      }
+    }, 3000);
+  }
+
   function clientMap() {
     return new Map(state.clients.map((client) => [client.id, client]));
   }
@@ -348,7 +513,6 @@
   function currentTitle() {
     if (route.page === "overview") return "Overview";
     if (route.page === "frames") return "Photos";
-    if (route.page === "clients") return "Clients";
     if (route.page === "previews") return "Previews";
     if (route.page === "settings") return "Security";
     if (route.page === "c") return `${route.cId.toUpperCase()} · ${draft?.topic || C_TOPICS[route.cId]}`;
@@ -394,7 +558,6 @@
         <nav class="sidebar-nav" aria-label="Workspace">
           ${navItem("overview", "Overview", "overview")}
           ${navItem("frames", "Photos", "frames")}
-          ${navItem("clients", "Clients", "clients")}
           ${navItem("previews", "Previews", "previews")}
         </nav>
 
@@ -438,7 +601,10 @@
       back = `<button type="button" class="icon-button mobile-back" data-route="previews" aria-label="Back to previews">${icons.back}</button>`;
       actions = `<button type="button" class="button ghost-button" data-action="copy-preview-link">${icons.copy} Copy link</button>${saveButton()}`;
     } else if (route.page === "frames") {
-      actions = `<button type="button" class="button primary-button" data-action="choose-upload">${icons.upload} Add photos</button>`;
+      const diskAction = ui.diskStatus?.connected
+        ? `<button type="button" class="button primary-button" data-action="open-disk">${icons.disk} Browse Disk</button>`
+        : `<a class="button primary-button" href="./auth/yandex-connect.php" target="_blank" rel="noopener">${icons.disk} Request code</a>`;
+      actions = `<button type="button" class="button ghost-button gallery-upload-button" data-action="choose-upload" aria-label="${ui.uploadActive ? "Uploading images from Gallery" : "Upload images from Gallery"}" ${ui.uploadActive ? "disabled" : ""}>${icons.upload}<span>${ui.uploadActive ? "Uploading…" : "Gallery"}</span></button>${diskAction}`;
     } else if (route.page === "previews") {
       actions = `<button type="button" class="button primary-button" data-action="toggle-preview-form">${icons.add} New preview</button>`;
     }
@@ -469,7 +635,7 @@
             <span><strong>Create client preview</strong><small>Name + Yandex Disk link</small></span>
             ${icons.arrow}
           </button>
-          <button type="button" class="quick-action" data-action="choose-upload">
+          <button type="button" class="quick-action" data-action="choose-upload" ${ui.uploadActive ? "disabled" : ""}>
             <span class="quick-action-icon">${icons.upload}</span>
             <span><strong>Add photos to bank</strong><small>Curate once, use anywhere</small></span>
             ${icons.arrow}
@@ -516,6 +682,18 @@
     return `<div class="empty-row"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(copy)}</span></div>`;
   }
 
+  function renderUploadProgress() {
+    if (!ui.uploadActive) return "";
+    const position = ui.uploadTotal > 1 ? ` · ${ui.uploadCurrent} of ${ui.uploadTotal}` : "";
+    const stage = ui.uploadStage || "Uploading image";
+    return `
+      <div class="upload-progress" role="status" aria-live="polite">
+        <span style="width:${Math.max(0, Math.min(100, ui.uploadProgress))}%"></span>
+        <p><strong>${escapeHtml(stage)}${position}</strong><b class="tabular">${ui.uploadProgress}%</b></p>
+      </div>
+    `;
+  }
+
   function renderFrames() {
     const query = normalizeText(ui.frameFilter);
     const availableShots = bankShots();
@@ -526,19 +704,118 @@
 
     return `
       <section class="page frames-page">
-        <header class="page-intro">
+        ${renderDiskPanel()}
+        ${renderUploadProgress()}
+        <header class="page-intro photo-bank-tools">
           <label class="search-field"><span class="sr-only">Search photos</span><input type="search" value="${escapeHtml(ui.frameFilter)}" placeholder="Search filename, client or usage" data-filter="frames" /></label>
         </header>
-
-        ${ui.uploadActive ? `<div class="upload-progress"><span style="width:${ui.uploadProgress}%"></span><p>Processing photos <b class="tabular">${ui.uploadProgress}%</b></p></div>` : ""}
-        <input class="sr-only" type="file" accept="image/jpeg" multiple data-upload-input />
 
         ${filtered.length ? `
           <div class="photo-grid" aria-label="Photo bank">
             ${filtered.map((shot) => renderBankShot(shot)).join("")}
           </div>
-        ` : `<div class="large-empty"><span>${icons.frames}</span><h3>${availableShots.length ? "Nothing matches" : "The photo bank is empty"}</h3><p>${availableShots.length ? "Try a shorter search." : "Add finished JPEG frames to start composing pages."}</p><button type="button" class="button primary-button" data-action="choose-upload">${icons.upload} Add photos</button></div>`}
+        ` : `<div class="large-empty"><span>${icons.frames}</span><h3>${availableShots.length ? "Nothing matches" : "The photo bank is empty"}</h3><p>${availableShots.length ? "Try a shorter search." : "Add finished images from Gallery or Disk."}</p><div class="large-empty-actions"><button type="button" class="button primary-button" data-action="choose-upload" ${ui.uploadActive ? "disabled" : ""}>${icons.upload} Gallery</button><button type="button" class="button ghost-button" data-action="open-disk">${icons.disk} Browse Disk</button></div></div>`}
       </section>
+      ${renderDiskBrowser()}
+    `;
+  }
+
+  function renderDiskPanel() {
+    const disk = ui.diskStatus;
+    const storage = disk?.storage;
+    const storageLabel = storage?.measuredAt && storage?.limitBytes
+      ? `${formatBytes(storage.usedBytes)} used of ${formatQuota(storage.limitBytes)}${storage.stale ? " · update delayed" : ""}`
+      : storage?.limitBytes
+        ? "Account usage unavailable"
+        : "";
+    const storageTitle = storage?.measuredAt ? `Measured ${storage.measuredAt}` : "";
+    const status = ui.diskLoading && !disk
+      ? "Checking Disk…"
+      : !disk?.configured
+        ? "Setup incomplete"
+        : !disk?.connected
+          ? "Not connected"
+          : "Connected";
+    const jobs = Array.isArray(disk?.jobs)
+      ? disk.jobs
+        .filter((job) => !["Ready"].includes(job.status))
+        .sort((a, b) => Number(b.status === "Error") - Number(a.status === "Error"))
+        .slice(0, 5)
+      : [];
+    return `
+      <section class="photo-bank-panel" aria-label="Photo bank controls">
+        <div class="disk-account">
+          <div class="disk-summary">
+            <div class="disk-summary-title"><span class="disk-mark">${icons.disk}</span><div><strong>Yandex Disk</strong><small class="${disk?.connected ? "is-ready" : ""}">${escapeHtml(status)}</small></div></div>
+            <div class="disk-summary-meta">
+              ${storageLabel ? `<span title="${escapeHtml(storageTitle)}">${escapeHtml(storageLabel)}</span>` : ""}
+              ${disk?.connected ? `<button type="button" class="text-button" data-action="open-disk">Browse</button>` : ""}
+            </div>
+          </div>
+          ${disk?.configured && !disk?.connected ? `
+            <form class="disk-code-form" data-form="connect-yandex-code">
+              <a class="button ghost-button" href="./auth/yandex-connect.php" target="_blank" rel="noopener">Request code</a>
+              <label><span class="sr-only">Yandex 16-character code</span><input name="code" data-yandex-code inputmode="text" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9_-]{16}" minlength="16" maxlength="16" placeholder="16-character code" required /></label>
+              <button class="button primary-button" type="submit" ${ui.diskConnecting ? "disabled" : ""}>${ui.diskConnecting ? "Connecting…" : "Connect"}</button>
+            </form>
+          ` : ""}
+          ${jobs.length ? `<div class="disk-jobs">${jobs.map((job) => {
+            const origin = job.sourceType === "gallery" ? "Gallery" : "Disk";
+            return `<p${job.error ? ` class="has-error"` : ""}><span><i>${origin}</i><em>${escapeHtml(job.name || "Image")}</em>${job.error ? `<small>${escapeHtml(job.error)}</small>` : ""}</span><b>${escapeHtml(job.status || "Queued")}</b></p>`;
+          }).join("")}</div>` : ""}
+          ${ui.diskError && !ui.diskBrowserOpen ? `<p class="disk-error">${escapeHtml(ui.diskError)}</p>` : ""}
+        </div>
+        <div class="photo-clients">
+          <strong>Clients</strong>
+          <form class="inline-create compact-client-form" data-form="add-client">
+            <label><span class="sr-only">Client name</span><input name="name" placeholder="Add client" autocomplete="off" required /></label>
+            <button class="button ghost-button" type="submit">${icons.add}<span class="sr-only">Add client</span></button>
+          </form>
+          <div class="client-chip-list" aria-label="Clients list">
+            ${state.clients.length ? state.clients.map((client) => `<span>${escapeHtml(client.name)}<button type="button" data-action="delete-client" data-id="${escapeHtml(client.id)}" aria-label="Remove ${escapeHtml(client.name)}">${icons.close}</button></span>`).join("") : `<small>No clients</small>`}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderDiskBrowser() {
+    if (!ui.diskBrowserOpen) return "";
+    const listing = ui.diskListing;
+    const entries = listing?.entries || [];
+    const path = listing?.path || "disk:/";
+    const parent = path.replace(/\/?[^/]+$/, "") || "disk:/";
+    return `
+      <div class="modal-layer" role="dialog" aria-modal="true" aria-label="Yandex Disk">
+        <button type="button" class="modal-backdrop" data-action="close-disk" aria-label="Close Disk browser"></button>
+        <section class="modal-card disk-browser">
+          <header class="modal-head">
+            <div><p class="eyebrow">Yandex Disk</p><h2>${escapeHtml(listing?.name || "Disk")}</h2></div>
+            <button type="button" class="icon-button modal-close" data-action="close-disk" aria-label="Close">${icons.close}</button>
+          </header>
+          <div class="disk-browser-path">
+            ${path !== "disk:/" ? `<button type="button" class="text-button" data-action="disk-open-folder" data-path="${escapeHtml(parent)}">${icons.back} Back</button>` : ""}
+            <span>${escapeHtml(path.replace(/^disk:\/?/, "Disk / ") || "Disk")}</span>
+          </div>
+          ${ui.diskError ? `<p class="disk-error disk-browser-error">${escapeHtml(ui.diskError)}</p>` : ""}
+          ${ui.diskLoading ? `<div class="disk-loading">Loading…</div>` : `
+            <div class="disk-grid">
+              ${entries.length ? entries.map((entry) => {
+                const selected = entry.type === "dir" ? ui.diskFolders.has(entry.path) : ui.diskSelection.has(entry.path);
+                return `<article class="disk-entry${selected ? " is-selected" : ""}">
+                  ${entry.type === "file" ? `<img src="${escapeHtml(entry.thumbnailUrl)}" alt="" loading="lazy" />` : `<span class="disk-folder">${icons.frames}</span>`}
+                  <div><strong title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</strong><small>${entry.type === "dir" ? "Folder" : formatBytes(entry.size)}</small></div>
+                  ${entry.type === "dir" ? `<div class="disk-entry-actions"><button type="button" class="icon-button" data-action="disk-open-folder" data-path="${escapeHtml(entry.path)}" aria-label="Open ${escapeHtml(entry.name)}">${icons.arrow}</button><button type="button" class="icon-button" data-action="disk-toggle-folder" data-path="${escapeHtml(entry.path)}" aria-label="${selected ? "Remove" : "Import"} ${escapeHtml(entry.name)} recursively">${selected ? icons.check : icons.add}</button></div>` : `<button type="button" class="disk-select" data-action="disk-toggle-file" data-path="${escapeHtml(entry.path)}" aria-label="${selected ? "Remove" : "Select"} ${escapeHtml(entry.name)}">${selected ? icons.check : icons.add}</button>`}
+                </article>`;
+              }).join("") : `<div class="large-empty"><h3>No supported images or folders here</h3></div>`}
+            </div>
+          `}
+          <footer class="modal-foot disk-browser-foot">
+            <div><span>${diskSelectedCount()} selected</span><label class="compact-select"><span class="sr-only">Client</span><select data-disk-client><option value="">No client</option>${state.clients.map((client) => `<option value="${escapeHtml(client.id)}">${escapeHtml(client.name)}</option>`).join("")}</select></label></div>
+            <button type="button" class="button primary-button" data-action="disk-import" ${!diskSelectedCount() || ui.diskImporting ? "disabled" : ""}>${ui.diskImporting ? "Queueing…" : "Import"}</button>
+          </footer>
+        </section>
+      </div>
     `;
   }
 
@@ -951,6 +1228,10 @@
     `;
     document.title = `${currentTitle()} — LIREAUTOUR Admin`;
     resizeTextareas();
+    if (!demoMode && route.page === "frames" && !ui.diskStatus && !ui.diskLoading) {
+      void loadDiskStatus({ silent: true });
+    }
+    scheduleImportPoll();
   }
 
   function resizeTextareas() {
@@ -1059,45 +1340,128 @@
     }
   }
 
+  function uploadGalleryFile(file, onProgress, onStage) {
+    return new Promise((resolve, reject) => {
+      const form = new FormData();
+      form.append("shots[]", file);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "./api.php?action=upload");
+      xhr.timeout = 240000;
+      xhr.setRequestHeader("X-CSRF-Token", csrfToken);
+      xhr.upload.addEventListener("progress", (event) => {
+        if (event.lengthComputable) onProgress(event.loaded / Math.max(1, event.total));
+      });
+      xhr.upload.addEventListener("load", () => {
+        onProgress(1);
+        onStage("Queuing image");
+      });
+      xhr.addEventListener("load", () => {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          let message = "Upload failed.";
+          try {
+            message = JSON.parse(xhr.responseText)?.message || message;
+          } catch {
+            if (xhr.responseText) message = xhr.responseText;
+          }
+          if (xhr.status === 401) message = "Your admin session expired. Sign in and try again.";
+          if (xhr.status === 413) message = "This image is larger than the hosting upload limit.";
+          if (xhr.status === 507) message = "Hosting storage is below the safety reserve.";
+          reject(new Error(message));
+          return;
+        }
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch {
+          reject(new Error("The server returned an invalid upload response."));
+        }
+      });
+      xhr.addEventListener("error", () => reject(new Error("Upload failed.")));
+      xhr.addEventListener("timeout", () => reject(new Error("Upload timed out. Try again on a stronger connection.")));
+      xhr.addEventListener("abort", () => reject(new Error("Upload was cancelled.")));
+      xhr.send(form);
+    });
+  }
+
   async function uploadFiles(files) {
-    if (!files?.length) return;
+    const selected = [...(files || [])];
+    if (!selected.length) return;
+    if (ui.uploadActive) {
+      showToast("Wait for the current Gallery upload to finish.", "error", 4000);
+      return;
+    }
     if (demoMode) {
       showToast("Uploads are disabled in the static prototype.", "error");
       return;
     }
-    const form = new FormData();
-    [...files].forEach((file) => form.append("shots[]", file));
+    if (selected.length > 30) {
+      showToast("Upload no more than 30 images at once.", "error", 5000);
+      return;
+    }
+    const supportedTypes = new Set(["image/jpeg", "image/png", "image/tiff", "image/x-tiff"]);
+    if (selected.some((file) => !supportedTypes.has(String(file.type || "").toLowerCase()) && !/\.(?:jpe?g|png|tiff?)$/i.test(file.name || ""))) {
+      showToast("Only JPEG, PNG, and TIFF images are supported.", "error", 5000);
+      return;
+    }
+    if (selected.some((file) => Number(file.size || 0) > 120 * 1024 * 1024)) {
+      showToast("Each image must be no larger than 120 MB.", "error", 5000);
+      return;
+    }
+
     ui.uploadActive = true;
-    ui.uploadProgress = 8;
+    ui.uploadProgress = 0;
+    ui.uploadCurrent = 1;
+    ui.uploadTotal = selected.length;
+    ui.uploadStage = "Uploading image";
     render();
 
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "./api.php?action=upload");
-    xhr.setRequestHeader("X-CSRF-Token", csrfToken);
-    xhr.upload.addEventListener("progress", (event) => {
-      if (!event.lengthComputable) return;
-      ui.uploadProgress = Math.max(8, Math.round((event.loaded / event.total) * 78));
-      const bar = app.querySelector(".upload-progress span");
-      const label = app.querySelector(".upload-progress b");
-      if (bar) bar.style.width = `${ui.uploadProgress}%`;
-      if (label) label.textContent = `${ui.uploadProgress}%`;
-    });
-    xhr.addEventListener("load", async () => {
-      ui.uploadActive = false;
-      if (xhr.status >= 200 && xhr.status < 300) {
-        state = normalizeState(JSON.parse(xhr.responseText));
-        hydrateDraft();
-        showToast(`${files.length} photo${files.length === 1 ? "" : "s"} added.`);
-      } else {
-        showToast(xhr.responseText || "Upload failed.", "error", 5000);
+    let queued = 0;
+    const totalBytes = Math.max(1, selected.reduce((sum, file) => sum + Math.max(1, Number(file.size || 0)), 0));
+    let completedBytes = 0;
+    try {
+      for (let index = 0; index < selected.length; index += 1) {
+        ui.uploadCurrent = index + 1;
+        ui.uploadStage = "Uploading image";
+        const fileBytes = Math.max(1, Number(selected[index].size || 0));
+        const result = await uploadGalleryFile(selected[index], (fileProgress) => {
+          ui.uploadProgress = Math.max(1, Math.round(((completedBytes + fileBytes * fileProgress) / totalBytes) * 100));
+          const bar = app.querySelector(".upload-progress > span");
+          const label = app.querySelector(".upload-progress b");
+          const copy = app.querySelector(".upload-progress strong");
+          if (bar) bar.style.width = `${ui.uploadProgress}%`;
+          if (label) label.textContent = `${ui.uploadProgress}%`;
+          if (copy) copy.textContent = `${ui.uploadStage}${selected.length > 1 ? ` · ${ui.uploadCurrent} of ${ui.uploadTotal}` : ""}`;
+        }, (stage) => {
+          ui.uploadStage = stage;
+          const copy = app.querySelector(".upload-progress strong");
+          if (copy) copy.textContent = `${stage}${selected.length > 1 ? ` · ${ui.uploadCurrent} of ${ui.uploadTotal}` : ""}`;
+        });
+        queued += Number(result.queued || 0);
+        completedBytes += fileBytes;
+        await applyImportStatus(result.status);
+        ui.uploadProgress = Math.round((completedBytes / totalBytes) * 100);
+        render();
       }
-    });
-    xhr.addEventListener("error", () => {
+      showToast(`${queued} photo${queued === 1 ? "" : "s"} queued from Gallery.`);
+    } catch (error) {
+      const prefix = queued ? `${queued} already queued. ` : "";
+      showToast(`${prefix}${error.message || "Upload failed."}`, "error", 6000);
+    } finally {
       ui.uploadActive = false;
-      showToast("Upload failed.", "error", 5000);
-    });
-    xhr.send(form);
+      ui.uploadProgress = 0;
+      ui.uploadCurrent = 0;
+      ui.uploadTotal = 0;
+      ui.uploadStage = "";
+      render();
+    }
   }
+
+  galleryUploadInput.addEventListener("change", () => {
+    const files = [...(galleryUploadInput.files || [])];
+    galleryUploadInput.value = "";
+    if (!files.length) return;
+    if (route.page !== "frames") go("frames");
+    void uploadFiles(files);
+  });
 
   app.addEventListener("click", async (event) => {
     const routeNode = event.target.closest("[data-route]");
@@ -1117,13 +1481,34 @@
       render();
     } else if (action === "save") {
       await saveDraft();
+    } else if (action === "open-disk") {
+      await openDiskBrowser();
+    } else if (action === "close-disk") {
+      ui.diskBrowserOpen = false;
+      ui.diskError = "";
+      render();
+    } else if (action === "disk-open-folder") {
+      await loadDiskFolder(actionNode.dataset.path || "disk:/", 0);
+    } else if (action === "disk-toggle-file") {
+      const entry = (ui.diskListing?.entries || []).find((item) => item.path === actionNode.dataset.path);
+      if (!entry) return;
+      if (ui.diskSelection.has(entry.path)) ui.diskSelection.delete(entry.path);
+      else ui.diskSelection.set(entry.path, entry);
+      render();
+    } else if (action === "disk-toggle-folder") {
+      const entry = (ui.diskListing?.entries || []).find((item) => item.path === actionNode.dataset.path);
+      if (!entry) return;
+      if (ui.diskFolders.has(entry.path)) ui.diskFolders.delete(entry.path);
+      else ui.diskFolders.set(entry.path, entry);
+      render();
+    } else if (action === "disk-import") {
+      await queueDiskImport();
     } else if (action === "choose-upload") {
-      if (route.page !== "frames") {
-        go("frames");
-        window.setTimeout(() => app.querySelector("[data-upload-input]")?.click(), 60);
-      } else {
-        app.querySelector("[data-upload-input]")?.click();
+      if (ui.uploadActive) {
+        showToast("Wait for the current Gallery upload to finish.", "error", 4000);
+        return;
       }
+      galleryUploadInput.click();
     } else if (action === "open-picker") {
       ui.pickerOpen = true;
       ui.pickerFilter = "";
@@ -1285,8 +1670,6 @@
       }
     }
 
-    const upload = event.target.closest("[data-upload-input]");
-    if (upload) uploadFiles(upload.files);
   });
 
   app.addEventListener("submit", async (event) => {
@@ -1298,7 +1681,13 @@
     submit && (submit.disabled = true);
 
     try {
-      if (form.dataset.form === "add-client") {
+      if (form.dataset.form === "connect-yandex-code") {
+        ui.diskConnecting = true;
+        ui.diskError = "";
+        render();
+        ui.diskStatus = await postJson("yandex-complete-code", { code: String(formData.get("code") || "").trim() });
+        showToast("Yandex Disk connected.");
+      } else if (form.dataset.form === "add-client") {
         const client = await postJson("add-client", { name: String(formData.get("name") || "").trim() });
         updateStateEntity("clients", client);
         form.reset();
@@ -1340,9 +1729,14 @@
       }
     } catch (error) {
       ui.previewCreating = false;
+      if (form.dataset.form === "connect-yandex-code") ui.diskError = error.message || "Could not connect Yandex Disk.";
       if (form.dataset.form === "create-preview") setPreviewProgress(error.message || "Could not create the preview.", "error");
       showToast(error.message || "Could not complete the action.", "error", 5000);
     } finally {
+      if (form.dataset.form === "connect-yandex-code") {
+        ui.diskConnecting = false;
+        render();
+      }
       submit && (submit.disabled = false);
     }
   });

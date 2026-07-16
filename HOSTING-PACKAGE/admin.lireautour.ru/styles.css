@@ -1008,6 +1008,380 @@ svg {
   gap: 24px 12px;
 }
 
+.photo-bank-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 0.9fr);
+  gap: 12px;
+  margin-bottom: 26px;
+}
+
+.disk-account {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.disk-summary,
+.photo-clients {
+  min-width: 0;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  padding: 14px;
+}
+
+.disk-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.disk-summary-title,
+.disk-summary-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.disk-code-form {
+  display: grid;
+  grid-template-columns: auto minmax(110px, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  padding: 8px;
+}
+
+.disk-code-form label,
+.disk-code-form input {
+  width: 100%;
+  min-width: 0;
+}
+
+.disk-code-form input {
+  height: 40px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-raised);
+  color: var(--ink);
+  padding: 0 12px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.disk-code-form input:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.disk-summary-title > div {
+  display: grid;
+  gap: 3px;
+}
+
+.disk-summary-title strong,
+.photo-clients > strong {
+  font-size: 12px;
+}
+
+.disk-summary small,
+.disk-summary-meta,
+.disk-jobs,
+.disk-error {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.disk-summary small.is-ready {
+  color: #9bcba8;
+}
+
+.disk-mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+}
+
+.disk-mark svg {
+  width: 17px;
+  height: 17px;
+}
+
+.disk-summary-meta {
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.disk-jobs {
+  display: grid;
+  gap: 1px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 7px 0;
+}
+
+.disk-jobs p {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.disk-jobs p span {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.disk-jobs p span i {
+  flex: 0 0 auto;
+  color: var(--muted-strong);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.disk-jobs p span em {
+  overflow: hidden;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.disk-jobs p.has-error span {
+  flex-wrap: wrap;
+}
+
+.disk-jobs p.has-error span small {
+  flex: 0 0 100%;
+  color: #ffaaa3;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.disk-jobs p b {
+  flex: 0 0 auto;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.disk-error {
+  color: #ffaaa3;
+}
+
+.photo-clients {
+  display: grid;
+  grid-template-columns: auto minmax(140px, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.compact-client-form {
+  width: 100%;
+  min-width: 0;
+  flex-basis: auto;
+  grid-template-columns: minmax(0, 1fr) 40px;
+}
+
+.compact-client-form .button {
+  min-width: 40px;
+  padding: 0;
+}
+
+.compact-client-form .button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.client-chip-list {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.client-chip-list > span {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted-strong);
+  padding: 3px 4px 3px 7px;
+  font-size: 10px;
+}
+
+.client-chip-list button {
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  padding: 0;
+}
+
+.client-chip-list button:hover,
+.client-chip-list button:focus-visible {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
+.client-chip-list svg {
+  width: 10px;
+  height: 10px;
+}
+
+.photo-bank-tools.page-intro {
+  padding-top: 0;
+}
+
+.disk-browser {
+  display: flex;
+  flex-direction: column;
+}
+
+.disk-browser-path {
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 18px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.disk-browser-path .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink);
+}
+
+.disk-browser-path svg {
+  width: 14px;
+  height: 14px;
+}
+
+.disk-browser-error {
+  margin: 16px 18px 0;
+}
+
+.disk-loading {
+  min-height: 360px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.disk-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px 18px 104px;
+}
+
+.disk-entry {
+  position: relative;
+  min-width: 0;
+  min-height: 94px;
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 8px;
+}
+
+.disk-entry.is-selected {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px rgba(138, 180, 255, 0.3);
+}
+
+.disk-entry > img,
+.disk-folder {
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-raised);
+  object-fit: cover;
+}
+
+.disk-folder svg {
+  width: 23px;
+  height: 23px;
+  color: var(--muted);
+}
+
+.disk-entry > div:not(.disk-entry-actions) {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.disk-entry strong,
+.disk-entry small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.disk-entry strong {
+  font-size: 11px;
+}
+
+.disk-entry small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.disk-select,
+.disk-entry-actions .icon-button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink);
+  padding: 0;
+}
+
+.disk-entry-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.disk-select svg,
+.disk-entry-actions svg {
+  width: 14px;
+  height: 14px;
+}
+
+.disk-browser-foot > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.disk-browser-foot .compact-select select {
+  width: 170px;
+}
+
 .bank-shot {
   min-width: 0;
 }
@@ -1141,6 +1515,18 @@ svg {
 
 .large-empty .button {
   margin-top: 16px;
+}
+
+.large-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.large-empty-actions .button {
+  margin-top: 0;
 }
 
 .inline-create {
@@ -2619,6 +3005,14 @@ svg {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .photo-bank-panel {
+    grid-template-columns: 1fr;
+  }
+
+  .disk-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .preview-list {
     grid-template-columns: 1fr;
   }
@@ -2723,6 +3117,18 @@ svg {
     display: none;
   }
 
+  .topbar-actions .gallery-upload-button {
+    width: 44px;
+    min-width: 44px;
+    display: inline-flex;
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .topbar-actions .gallery-upload-button span {
+    display: none;
+  }
+
   .editor-grid {
     grid-template-columns: 1fr;
   }
@@ -2805,8 +3211,48 @@ svg {
     display: none;
   }
 
+  .topbar-actions .gallery-upload-button svg {
+    display: block;
+  }
+
   .page {
     padding: 30px 14px 80px;
+  }
+
+  .disk-summary {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .disk-summary-meta {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .disk-code-form {
+    grid-template-columns: 1fr;
+  }
+
+  .disk-grid {
+    grid-template-columns: 1fr;
+    padding-inline: 12px;
+  }
+
+  .disk-browser-path {
+    padding-inline: 12px;
+  }
+
+  .disk-browser-foot {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .disk-browser-foot > div {
+    justify-content: space-between;
+  }
+
+  .disk-browser-foot .compact-select select {
+    width: min(56vw, 190px);
   }
 
   .overview-hero {
@@ -2867,6 +3313,14 @@ svg {
 
   .inline-create .button {
     justify-self: start;
+  }
+
+  .compact-client-form {
+    grid-template-columns: minmax(0, 1fr) 40px;
+  }
+
+  .compact-client-form .button {
+    justify-self: stretch;
   }
 
   .client-row {

@@ -4,13 +4,14 @@ DirectoryIndex main.php index.html
   PassengerEnabled off
 </IfModule>
 
-<FilesMatch "^(\.env.*|composer\.(json|lock))$">
+<FilesMatch "^(\.env.*|composer\.(json|lock)|config\.deploy\.php|yandex\.config\.local\.php)$">
   Require all denied
 </FilesMatch>
 
 RewriteEngine On
 
 RewriteRule ^uploads/derivatives/previews(?:/|$) - [F,L]
+RewriteRule ^uploads/originals(?:/|$) - [F,L]
 
 # The admin application is protected by PHP; the old static file must not
 # remain a bypassable copy of the protected app.

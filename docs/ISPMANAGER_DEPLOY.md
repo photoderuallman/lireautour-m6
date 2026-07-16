@@ -31,11 +31,13 @@ Their physical document roots should be siblings. A typical layout is:
 
 If ISPmanager creates another layout, edit `$storageRoot` in `config.deploy.php` after uploading.
 
-## 2. Upload the matching ZIPs
+## 2. Upload the matching ZIPs for a first installation
 
 ZIPs are in `HOSTING-PACKAGE/ZIP-UPLOADS/`.
 
 Extract each archive directly into its matching document root. The archives do not contain an extra domain folder, so their contents land at the root immediately.
+
+For an existing live installation, do **not** use the per-domain archives or `LIREAUTOUR-ALL-DOMAINS.zip`: those contain the starter content store. Follow **Updating without losing data** below instead.
 
 ## 3. Choose PHP and extensions
 
@@ -47,6 +49,10 @@ Use PHP 8.0+ and enable:
 - OpenSSL
 - mbstring
 - fileinfo
+
+The photo-bank worker also uses the hosting ImageMagick CLI (`/usr/bin/convert`) for color-managed JPEG, PNG, and TIFF input. TIFF import is unavailable if neither that binary nor an equivalent configured converter exists.
+
+For phone Gallery uploads, the admin package includes a `.user.ini` requesting PHP `upload_max_filesize = 128M`, `post_max_size = 130M`, and `max_file_uploads = 30`; confirm that the selected PHP handler honors it. If Nginx is in front of the admin site, also set `client_max_body_size 128m`; Nginx does not activate the packaged example automatically.
 
 All seven sites should use the same PHP mode and system user. Add the physical `admin.lireautour.ru` path to `open_basedir` for `lireautour.ru` and C1–C5, otherwise they cannot read the central store.
 
@@ -96,8 +102,13 @@ Check:
 6. A C1 pitch opens at `https://c1.lireautour.ru/{pitch}`.
 7. A preview created from a public Yandex Disk folder opens at `https://lireautour.ru/{preview_name}`; spaces become underscores and unsupported symbols are removed.
 8. A direct request to `https://admin.lireautour.ru/uploads/derivatives/previews/...` returns forbidden.
+9. Admin → Photos → Gallery accepts JPEG, PNG, and TIFF images, shows upload/queue status, and later adds desktop and mobile JPEG variants without keeping the browser open.
 
 ## Updating without losing data
+
+Upload `HOSTING-PACKAGE/ZIP-UPLOADS/LIREAUTOUR-LIVE-UPDATE.zip` to the common `www/` parent and extract it there. It contains the seven domain folders and deliberately excludes live content, passkeys, local OAuth configuration, tokens, originals, and derivatives.
+
+Do not use `admin.lireautour.ru.zip` or `LIREAUTOUR-ALL-DOMAINS.zip` for an in-place update.
 
 Do not overwrite or delete:
 
@@ -109,6 +120,16 @@ admin.lireautour.ru/auth/config.local.php
 ```
 
 Those are the live database, credentials, originals, and generated images.
+
+## Background photo imports
+
+In ISPmanager → **CRON scheduler**, run the import worker every minute under the same hosting user:
+
+```text
+* * * * * /usr/bin/php /var/www/ACCOUNT/data/www/admin.lireautour.ru/cron-yandex-import.php >> /var/www/ACCOUNT/data/www/admin.lireautour.ru/data/yandex-import.log 2>&1
+```
+
+This worker handles both private Yandex Disk imports and the Gallery fallback. It validates JPEG, PNG, and TIFF input from the actual file bytes, keeps originals private and unchanged, and creates only the desktop/mobile JPEG derivatives outside the browser request.
 
 ## Daily unused-photo cleanup
 

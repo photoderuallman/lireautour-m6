@@ -40,4 +40,4 @@ Use Admin → Previews → New preview. Enter only the client name and the publi
 
 ## Photo and client banks
 
-Use Admin → Photos and Admin → Clients. Do not edit `data/store.json` by hand while the site is live; a malformed JSON edit can stop every C, pitch, and preview page at once.
+Use Admin → Photos. Connect the private Yandex Disk once, browse folders, select JPEG, PNG, or TIFF images, and import them into the photo bank. **Gallery** is the manual fallback for selecting the same formats directly from a phone or computer; both sources enter the same background queue. The server keeps the private source unchanged and creates exactly two delivery files: a desktop JPEG of at most 5 MB and a mobile JPEG of at most 1 MB. The compact Clients list is at the top of Photos. Do not edit `data/store.json` by hand while the site is live; a malformed JSON edit can stop every C, pitch, and preview page at once.

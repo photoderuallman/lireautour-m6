@@ -99,7 +99,10 @@ def build_admin() -> None:
         "logout.php",
         "api.php",
         "lib.php",
+        "yandex.php",
         "cron-cleanup.php",
+        "cron-yandex-import.php",
+        "yandex.config.local.example.php",
         "composer.json",
         "PASSKEY_SETUP.md",
         "AeonikTRIAL-Medium.otf",
@@ -114,6 +117,33 @@ def build_admin() -> None:
     (target / "uploads" / "derivatives" / "previews").mkdir(parents=True, exist_ok=True)
     copy_file("data/store.json", target / "data" / "store.json")
     copy_file("data/.htaccess", target / "data" / ".htaccess")
+    # Keep the first-install seed aligned with the five supported C pages even
+    # when a developer's ignored local store still contains an old C6 record.
+    seed_path = target / "data" / "store.json"
+    try:
+        import json
+
+        seed = json.loads(seed_path.read_text(encoding="utf-8"))
+        if isinstance(seed, dict) and isinstance(seed.get("cProfiles"), list):
+            seed["cProfiles"] = [
+                profile
+                for profile in seed["cProfiles"]
+                if isinstance(profile, dict) and profile.get("id") in {"c1", "c2", "c3", "c4", "c5"}
+            ]
+            seed_path.write_text(
+                json.dumps(seed, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+    except (OSError, ValueError):
+        pass
+    write_text(
+        target / ".user.ini",
+        """
+upload_max_filesize = 128M
+post_max_size = 130M
+max_file_uploads = 30
+""",
+    )
     write_text(
         target / "config.deploy.php",
         """<?php
@@ -134,12 +164,13 @@ Options -Indexes
   PassengerEnabled off
 </IfModule>
 
-<FilesMatch "^(\.env.*|composer\.(json|lock)|config\.deploy\.php)$">
+<FilesMatch "^(\.env.*|\.user\.ini|composer\.(json|lock)|config\.deploy\.php|yandex\.config\.local\.php)$">
   Require all denied
 </FilesMatch>
 
 RewriteEngine On
 RewriteRule ^data(?:/|$) - [F,L]
+RewriteRule ^uploads/originals(?:/|$) - [F,L]
 RewriteRule ^uploads/derivatives/previews(?:/|$) - [F,L]
 RewriteRule ^auth/revoke-credential\.php$ api.php?action=revoke-passkey&legacy=1 [L,QSA]
 RewriteRule ^main\.html$ main.php [R=302,L]
@@ -149,9 +180,11 @@ RewriteRule ^main\.html$ main.php [R=302,L]
         target / "nginx-routes.conf.example",
         r"""
 # Paste inside the admin.lireautour.ru server block when Nginx does not read .htaccess.
+client_max_body_size 128m;
 location ~ ^/data(?:/|$) { deny all; }
+location ~ ^/uploads/originals(?:/|$) { deny all; }
 location ~ ^/uploads/derivatives/previews(?:/|$) { deny all; }
-location ~ ^/(?:\.env.*|composer\.(?:json|lock)|config\.deploy\.php)$ { deny all; }
+location ~ ^/(?:\.env.*|\.user\.ini|composer\.(?:json|lock)|config\.deploy\.php|yandex\.config\.local\.php)$ { deny all; }
 location = /main.html { return 302 /main.php; }
 """,
     )
@@ -223,10 +256,12 @@ The main and C roots read the data in `admin.lireautour.ru/`. If your host uses 
 
 1. Upload all seven folder contents.
 2. If the host is Nginx-only, paste each domain's `nginx-routes.conf.example` into that domain's additional Nginx directives. Apache reads `.htaccess` automatically; Nginx does not.
-3. Use PHP 8.0+ with `gd`, `curl`, `pdo_sqlite`, `openssl`, `mbstring`, and `fileinfo` enabled.
-4. Give PHP write access to `admin.lireautour.ru/data/` and `admin.lireautour.ru/uploads/`.
-5. Open `admin.lireautour.ru/auth/setup.php`, enter the constant password `lireautour`, and register a passkey.
-6. Open `admin.lireautour.ru/login.php` and click **Continue with passkey**.
+3. Use PHP 8.0+ with `gd`, `curl`, `pdo_sqlite`, `openssl`, `mbstring`, and `fileinfo` enabled. The photo-bank worker also requires ImageMagick CLI at `/usr/bin/convert` for color-managed JPEG, PNG, and TIFF input.
+4. The packaged `.user.ini` requests PHP `upload_max_filesize = 128M`, `post_max_size = 130M`, and `max_file_uploads = 30`. Confirm that the selected PHP handler honors it. For every Nginx layer in front of the admin site, activate `client_max_body_size 128m` from the packaged route example.
+5. Give PHP write access to `admin.lireautour.ru/data/` and `admin.lireautour.ru/uploads/`.
+6. Add the one-minute photo import worker in ISPmanager CRON: `/usr/bin/php /var/www/account/data/www/admin.lireautour.ru/cron-yandex-import.php >> /var/www/account/data/www/admin.lireautour.ru/data/yandex-import.log 2>&1`.
+7. Open `admin.lireautour.ru/auth/setup.php`, enter the constant password `lireautour`, and register a passkey.
+8. Open `admin.lireautour.ru/login.php` and click **Continue with passkey**.
 
 ## Updating later
 
@@ -238,6 +273,8 @@ Do not overwrite or delete these live files when uploading an update:
 - `admin.lireautour.ru/data/passkeys.sqlite*`
 - `admin.lireautour.ru/uploads/`
 - `admin.lireautour.ru/auth/config.local.php`
+- `admin.lireautour.ru/yandex.config.local.php`
+- `admin.lireautour.ru/data/yandex-oauth.json`
 
 They contain live content, passkeys, and photographs.
 
@@ -295,7 +332,7 @@ Use Admin → Previews → New preview. Enter only the client name and the publi
 
 ## Photo and client banks
 
-Use Admin → Photos and Admin → Clients. Do not edit `data/store.json` by hand while the site is live; a malformed JSON edit can stop every C, pitch, and preview page at once.
+Use Admin → Photos. Connect the private Yandex Disk once, browse folders, select JPEG, PNG, or TIFF images, and import them into the photo bank. **Gallery** is the manual fallback for selecting the same formats directly from a phone or computer; both sources enter the same background queue. The server keeps the private source unchanged and creates exactly two delivery files: a desktop JPEG of at most 5 MB and a mobile JPEG of at most 1 MB. The compact Clients list is at the top of Photos. Do not edit `data/store.json` by hand while the site is live; a malformed JSON edit can stop every C, pitch, and preview page at once.
 """,
     )
 
@@ -331,11 +368,15 @@ def make_archives() -> None:
                     continue
                 relative = path.relative_to(source)
                 if domain == "admin.lireautour.ru":
-                    if relative == Path("data/store.json"):
+                    if relative.parts and relative.parts[0] == "data":
                         continue
                     if relative.parts and relative.parts[0] == "uploads":
                         continue
-                    if relative == Path("auth/config.local.php"):
+                    if relative in {
+                        Path("auth/config.local.php"),
+                        Path("yandex.config.local.php"),
+                        Path("config.deploy.php"),
+                    }:
                         continue
                 bundle.write(path, Path(domain) / relative)
 
@@ -344,14 +385,37 @@ def make_archives() -> None:
     server_patch = archive_dir / "LIREAUTOUR-SERVER-PATCH.zip"
     with zipfile.ZipFile(server_patch, "w", zipfile.ZIP_DEFLATED) as bundle:
         admin_root = OUTPUT / "admin.lireautour.ru"
-        for name in ["app.js", "styles.css", "main.php", "api.php", "lib.php", "cron-cleanup.php", ".htaccess"]:
+        for name in ["app.js", "styles.css", "main.php", "api.php", "lib.php", "yandex.php", "cron-cleanup.php", "cron-yandex-import.php", "yandex.config.local.example.php", ".htaccess", ".user.ini", "nginx-routes.conf.example"]:
             bundle.write(admin_root / name, Path("admin") / name)
+        bundle.write(admin_root / "auth" / "yandex-connect.php", Path("admin") / "auth" / "yandex-connect.php")
+        bundle.write(admin_root / "auth" / "yandex" / "callback.php", Path("admin") / "auth" / "yandex" / "callback.php")
         main_root = OUTPUT / "lireautour.ru"
         for name in ["preview.php", "lib.php", ".htaccess"]:
             bundle.write(main_root / name, Path("main") / name)
         c_root = OUTPUT / "c1.lireautour.ru"
         for name in ["public.php", "lib.php", ".htaccess"]:
             bundle.write(c_root / name, Path("c") / name)
+
+    # Flat, data-safe patch for the live admin document root. It contains only
+    # photo-import runtime code and cannot overwrite content, passkeys, OAuth
+    # credentials, originals, derivatives, or local configuration.
+    photo_patch = archive_dir / "LIREAUTOUR-PHOTO-IMPORT-PATCH.zip"
+    with zipfile.ZipFile(photo_patch, "w", zipfile.ZIP_DEFLATED) as bundle:
+        admin_root = OUTPUT / "admin.lireautour.ru"
+        for name in [
+            "app.js",
+            "styles.css",
+            "api.php",
+            "lib.php",
+            "yandex.php",
+            "cron-cleanup.php",
+            "cron-yandex-import.php",
+            "composer.json",
+            ".htaccess",
+            ".user.ini",
+            "nginx-routes.conf.example",
+        ]:
+            bundle.write(admin_root / name, name)
 
 
 def main() -> None:

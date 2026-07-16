@@ -4,6 +4,9 @@
   "type": "project",
   "require": {
     "php": ">=8.0",
+    "ext-curl": "*",
+    "ext-fileinfo": "*",
+    "ext-gd": "*",
     "ext-openssl": "*",
     "ext-pdo": "*",
     "ext-pdo_sqlite": "*",

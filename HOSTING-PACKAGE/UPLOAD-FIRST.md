@@ -28,10 +28,12 @@ The main and C roots read the data in `admin.lireautour.ru/`. If your host uses 
 
 1. Upload all seven folder contents.
 2. If the host is Nginx-only, paste each domain's `nginx-routes.conf.example` into that domain's additional Nginx directives. Apache reads `.htaccess` automatically; Nginx does not.
-3. Use PHP 8.0+ with `gd`, `curl`, `pdo_sqlite`, `openssl`, `mbstring`, and `fileinfo` enabled.
-4. Give PHP write access to `admin.lireautour.ru/data/` and `admin.lireautour.ru/uploads/`.
-5. Open `admin.lireautour.ru/auth/setup.php`, enter the constant password `lireautour`, and register a passkey.
-6. Open `admin.lireautour.ru/login.php` and click **Continue with passkey**.
+3. Use PHP 8.0+ with `gd`, `curl`, `pdo_sqlite`, `openssl`, `mbstring`, and `fileinfo` enabled. The photo-bank worker also requires ImageMagick CLI at `/usr/bin/convert` for color-managed JPEG, PNG, and TIFF input.
+4. The packaged `.user.ini` requests PHP `upload_max_filesize = 128M`, `post_max_size = 130M`, and `max_file_uploads = 30`. Confirm that the selected PHP handler honors it. For every Nginx layer in front of the admin site, activate `client_max_body_size 128m` from the packaged route example.
+5. Give PHP write access to `admin.lireautour.ru/data/` and `admin.lireautour.ru/uploads/`.
+6. Add the one-minute photo import worker in ISPmanager CRON: `/usr/bin/php /var/www/account/data/www/admin.lireautour.ru/cron-yandex-import.php >> /var/www/account/data/www/admin.lireautour.ru/data/yandex-import.log 2>&1`.
+7. Open `admin.lireautour.ru/auth/setup.php`, enter the constant password `lireautour`, and register a passkey.
+8. Open `admin.lireautour.ru/login.php` and click **Continue with passkey**.
 
 ## Updating later
 
@@ -43,6 +45,8 @@ Do not overwrite or delete these live files when uploading an update:
 - `admin.lireautour.ru/data/passkeys.sqlite*`
 - `admin.lireautour.ru/uploads/`
 - `admin.lireautour.ru/auth/config.local.php`
+- `admin.lireautour.ru/yandex.config.local.php`
+- `admin.lireautour.ru/data/yandex-oauth.json`
 
 They contain live content, passkeys, and photographs.
 

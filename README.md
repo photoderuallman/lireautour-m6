@@ -64,7 +64,7 @@ Read [`HOSTING-PACKAGE/UPLOAD-FIRST.md`](./HOSTING-PACKAGE/UPLOAD-FIRST.md) befo
 ## Runtime requirements
 
 - PHP 8.0 or newer.
-- PHP extensions: `gd`, `curl`, `pdo_sqlite`, `openssl`, `mbstring`, `fileinfo`.
+- PHP extensions: `gd`, `curl`, `pdo_sqlite`, `openssl`, `mbstring`, `fileinfo`; ImageMagick CLI (`/usr/bin/convert`) is used for JPEG/PNG/TIFF photo-bank conversion.
 - HTTPS on all public domains; mandatory on `admin.lireautour.ru` for passkeys.
 - The same hosting system user for all seven document roots.
 - Main/C PHP processes must be allowed to read the sibling `admin.lireautour.ru` directory (`open_basedir`).

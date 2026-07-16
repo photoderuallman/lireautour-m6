@@ -13,8 +13,11 @@ if (is_file($deploymentConfig)) {
 require __DIR__ . '/lib.php';
 
 try {
-    [$data, $deleted] = la_cleanup_unused_shots(la_read_store());
+    [$data, $deleted, $deletedShots] = la_cleanup_unused_shots(la_read_store());
     la_write_store($data);
+    foreach ($deletedShots as $shot) {
+        la_delete_files_for_shot($shot);
+    }
     fwrite(STDOUT, 'LIREAUTOUR cleanup: ' . count($deleted) . " unused photos removed\n");
     exit(0);
 } catch (Throwable $error) {

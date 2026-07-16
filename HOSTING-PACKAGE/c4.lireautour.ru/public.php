@@ -229,6 +229,10 @@ $title = 'LIREAUTOUR M6 ' . $cNumber;
         margin: 0;
       }
 
+      .collection-photo picture {
+        display: block;
+      }
+
       .collection-photo img {
         display: block;
         width: 100vw;
@@ -248,9 +252,10 @@ $title = 'LIREAUTOUR M6 ' . $cNumber;
       .collection-footer {
         position: absolute;
         top: 21rem;
-        left: 0;
-        width: 100%;
-        padding: 0 1rem;
+        left: 50%;
+        width: 30vw;
+        padding: 0;
+        transform: translateX(-50%);
       }
 
       .tag-stage--final.is-pitch .collection-footer {
@@ -261,6 +266,7 @@ $title = 'LIREAUTOUR M6 ' . $cNumber;
         margin: 0;
         letter-spacing: -0.035em;
         white-space: nowrap;
+        text-align: center;
       }
 
       .collection-footer a {
@@ -285,6 +291,12 @@ $title = 'LIREAUTOUR M6 ' . $cNumber;
 
       .collection-footer nav a:nth-child(3) {
         text-align: right;
+      }
+
+      @media (max-width: 768px) {
+        .collection-footer {
+          width: 95vw;
+        }
       }
 
       .state {
@@ -314,14 +326,19 @@ $title = 'LIREAUTOUR M6 ' . $cNumber;
         <?php foreach ($shots as $index => $shot): ?>
           <?php $clientName = la_client_name_for_shot($shot, $clientMap); ?>
           <figure class="collection-photo">
-            <img
-              src="<?= la_h(la_media_url($shot['imageUrl'] ?? '')) ?>"
-              alt=""
-              draggable="false"
-              loading="<?= $index === 0 ? 'eager' : 'lazy' ?>"
-              decoding="async"
-              <?= $index === 0 ? 'fetchpriority="high"' : '' ?>
-            />
+            <picture>
+              <?php if (!empty($shot['mobileUrl'])): ?>
+                <source media="(max-width: 767px)" srcset="<?= la_h(la_media_url($shot['mobileUrl'])) ?>" />
+              <?php endif; ?>
+              <img
+                src="<?= la_h(la_media_url($shot['imageUrl'] ?? '')) ?>"
+                alt=""
+                draggable="false"
+                loading="<?= $index === 0 ? 'eager' : 'lazy' ?>"
+                decoding="async"
+                <?= $index === 0 ? 'fetchpriority="high"' : '' ?>
+              />
+            </picture>
             <?php if ($clientName !== ''): ?><p class="client-tag"><?= la_h($clientName) ?></p><?php endif; ?>
           </figure>
           <?php if ($index < count($shots) - 1): ?>

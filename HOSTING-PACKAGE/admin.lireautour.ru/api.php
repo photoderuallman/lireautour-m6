@@ -12,11 +12,25 @@ if (is_file($deploymentConfig)) {
     require_once $deploymentConfig;
 }
 require __DIR__ . '/lib.php';
+require __DIR__ . '/yandex.php';
 
 $action = (string) ($_GET['action'] ?? '');
 
 if ($action === '') {
     la_error('Missing API action.', 404);
+}
+
+if ($action === 'yandex-thumbnail') {
+    try {
+        $resource = yd_resource((string) ($_GET['path'] ?? ''));
+        $preview = (string) ($resource['preview'] ?? '');
+        if ($preview === '') {
+            la_error('Yandex thumbnail is unavailable.', 404);
+        }
+        yd_binary_response($preview);
+    } catch (Throwable $error) {
+        la_error($error->getMessage(), 400);
+    }
 }
 
 function la_admin_state(array $data): array
@@ -89,8 +103,69 @@ function la_input_datetime($value, string $field): string
 if ($action === 'state') {
     $data = la_read_store();
     $data = la_update_pitch_reviews(la_normalize_assignments($data));
-    la_write_store($data);
     la_json(la_admin_state($data));
+}
+
+if ($action === 'yandex-status') {
+    try {
+        la_json(yd_import_status());
+    } catch (Throwable $error) {
+        la_error($error->getMessage(), 500);
+    }
+}
+
+if ($action === 'yandex-complete-code') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        la_error('POST required.', 405);
+    }
+    try {
+        $input = la_read_json_body();
+        yd_exchange_verification_code((string) ($input['code'] ?? ''));
+        la_json(yd_import_status());
+    } catch (Throwable $error) {
+        la_error($error->getMessage(), 400);
+    }
+}
+
+if ($action === 'yandex-list') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        la_error('POST required.', 405);
+    }
+    try {
+        $input = la_read_json_body();
+        la_json(yd_list((string) ($input['path'] ?? 'disk:/'), (int) ($input['offset'] ?? 0)));
+    } catch (Throwable $error) {
+        la_error($error->getMessage(), 400);
+    }
+}
+
+if ($action === 'yandex-import') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        la_error('POST required.', 405);
+    }
+    try {
+        $input = la_read_json_body();
+        $items = is_array($input['items'] ?? null) ? $input['items'] : [];
+        $folders = is_array($input['folderPaths'] ?? null) ? $input['folderPaths'] : [];
+        foreach ($folders as $folder) {
+            if (is_string($folder) && $folder !== '') {
+                $items = array_merge($items, yd_collect_images($folder));
+            }
+        }
+        $result = yd_queue_jobs($items, (string) ($input['clientId'] ?? ''));
+        $result['status'] = yd_import_status();
+        la_json($result);
+    } catch (Throwable $error) {
+        la_error($error->getMessage(), 400);
+    }
+}
+
+if ($action === 'yandex-disconnect') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        la_error('POST required.', 405);
+    }
+    yd_disconnect();
+    la_json(yd_import_status());
 }
 
 if ($action === 'save-c') {
@@ -572,80 +647,14 @@ if ($action === 'upload') {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         la_error('POST required.', 405);
     }
-    if (!extension_loaded('gd') || !function_exists('imagecreatefromjpeg')) {
-        la_error('PHP GD extension is required for image processing.', 500);
+    try {
+        $result = yd_queue_gallery_uploads(is_array($_FILES['shots'] ?? null) ? $_FILES['shots'] : []);
+        $result['status'] = yd_import_status();
+        la_json($result, 202);
+    } catch (Throwable $error) {
+        $message = substr($error->getMessage(), 0, 320);
+        la_error($message, str_starts_with($message, 'Import paused:') ? 507 : 400);
     }
-
-    $files = $_FILES['shots'] ?? null;
-    if (!$files || !isset($files['name'])) {
-        la_error('No files uploaded.');
-    }
-
-    $data = la_read_store();
-    $count = is_array($files['name']) ? count($files['name']) : 1;
-    $pending = [];
-    $accepted = 0;
-
-    for ($i = 0; $i < $count; $i++) {
-        $name = is_array($files['name']) ? $files['name'][$i] : $files['name'];
-        $tmp = is_array($files['tmp_name']) ? $files['tmp_name'][$i] : $files['tmp_name'];
-        $error = is_array($files['error']) ? $files['error'][$i] : $files['error'];
-
-        if ($error !== UPLOAD_ERR_OK) {
-            continue;
-        }
-
-        $info = getimagesize($tmp);
-        if (!$info || ($info['mime'] ?? '') !== 'image/jpeg') {
-            la_error('Only JPEG uploads are supported.');
-        }
-
-        $pending[] = ['name' => $name, 'tmp' => $tmp];
-    }
-
-    foreach ($pending as $file) {
-        $name = $file['name'];
-        $tmp = $file['tmp'];
-        $id = la_uuid();
-        $safeName = preg_replace('/[^a-zA-Z0-9._-]+/', '-', basename((string) $name)) ?: 'shot.jpg';
-        $originalStoredName = $id . '-' . $safeName;
-        $originalPath = la_originals_dir() . '/' . $originalStoredName;
-
-        if (!move_uploaded_file($tmp, $originalPath)) {
-            la_error('Failed to store uploaded file.');
-        }
-
-        $baseName = $id . '.jpg';
-        $largePath = la_derivatives_dir() . '/large-' . $baseName;
-        $thumbPath = la_derivatives_dir() . '/thumb-' . $baseName;
-
-        $large = la_create_jpeg_derivative($originalPath, $largePath, 2400, 88);
-        la_create_jpeg_derivative($originalPath, $thumbPath, 560, 78);
-
-        array_unshift($data['shots'], [
-            'id' => $id,
-            'filename' => (string) $name,
-            'originalStoredName' => $originalStoredName,
-            'width' => $large['width'],
-            'height' => $large['height'],
-            'uploadedAt' => la_now(),
-            'unusedSince' => la_now(),
-            'clientId' => '',
-            'clientName' => '',
-            'imageUrl' => la_public_path('/uploads/derivatives/large-' . $baseName),
-            'thumbUrl' => la_public_path('/uploads/derivatives/thumb-' . $baseName),
-        ]);
-
-        $accepted++;
-    }
-
-    if ($accepted === 0) {
-        la_error('No valid JPEG files were uploaded.');
-    }
-
-    $data = la_normalize_assignments($data);
-    la_write_store($data);
-    la_json(la_admin_state($data));
 }
 
 if ($action === 'delete-shot') {
@@ -695,14 +704,17 @@ if ($action === 'delete-shot') {
         return ($shot['id'] ?? '') !== $id;
     }));
 
-    la_delete_files_for_shot($shotToDelete);
     la_write_store($data);
+    la_delete_files_for_shot($shotToDelete);
     la_json(la_admin_state($data));
 }
 
 if ($action === 'cleanup') {
-    [$data, $deleted] = la_cleanup_unused_shots(la_read_store());
+    [$data, $deleted, $deletedShots] = la_cleanup_unused_shots(la_read_store());
     la_write_store($data);
+    foreach ($deletedShots as $shot) {
+        la_delete_files_for_shot($shot);
+    }
     la_json(['deleted' => $deleted]);
 }
 

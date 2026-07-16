@@ -1,6 +1,8 @@
 
 # Paste inside the admin.lireautour.ru server block when Nginx does not read .htaccess.
+client_max_body_size 128m;
 location ~ ^/data(?:/|$) { deny all; }
+location ~ ^/uploads/originals(?:/|$) { deny all; }
 location ~ ^/uploads/derivatives/previews(?:/|$) { deny all; }
-location ~ ^/(?:\.env.*|composer\.(?:json|lock)|config\.deploy\.php)$ { deny all; }
+location ~ ^/(?:\.env.*|\.user\.ini|composer\.(?:json|lock)|config\.deploy\.php|yandex\.config\.local\.php)$ { deny all; }
 location = /main.html { return 302 /main.php; }
