@@ -36,6 +36,10 @@ function la_root(): string
 
 function la_base_path(): string
 {
+    if (PHP_SAPI === 'cli') {
+        return '';
+    }
+
     $scriptName = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
     $dir = str_replace('\\', '/', dirname($scriptName));
 
@@ -278,6 +282,14 @@ function la_read_store(): array
 
     $clientMap = la_client_map($data['clients']);
     foreach ($data['shots'] as &$shot) {
+        foreach (['imageUrl', 'mobileUrl', 'thumbUrl'] as $mediaKey) {
+            $mediaUrl = (string) ($shot[$mediaKey] ?? '');
+            $uploadOffset = strpos($mediaUrl, '/uploads/');
+            if ($uploadOffset !== false) {
+                $shot[$mediaKey] = substr($mediaUrl, $uploadOffset);
+            }
+        }
+
         if (!array_key_exists('clientId', $shot)) {
             $shot['clientId'] = '';
         }
