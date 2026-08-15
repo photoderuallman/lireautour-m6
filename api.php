@@ -22,12 +22,7 @@ if ($action === '') {
 
 if ($action === 'yandex-thumbnail') {
     try {
-        $resource = yd_resource((string) ($_GET['path'] ?? ''));
-        $preview = (string) ($resource['preview'] ?? '');
-        if ($preview === '') {
-            la_error('Yandex thumbnail is unavailable.', 404);
-        }
-        yd_binary_response($preview);
+        yd_thumbnail_response((string) ($_GET['path'] ?? ''));
     } catch (Throwable $error) {
         la_error($error->getMessage(), 400);
     }
@@ -61,6 +56,76 @@ function la_admin_state(array $data): array
         'identity' => auth_current_identity(),
     ];
     return $state;
+}
+
+function la_dashboard_snapshot(array $data, string $since, string $now): array
+{
+    $sinceTime = strtotime($since);
+    if ($sinceTime === false) {
+        $sinceTime = 0;
+    }
+    $nowTime = strtotime($now) ?: time();
+    $newComments = [];
+    $checked = [];
+    $expired = [];
+
+    foreach (($data['previews'] ?? []) as $storedPreview) {
+        $preview = la_normalize_preview(is_array($storedPreview) ? $storedPreview : []);
+        $commentCount = 0;
+        $latestCommentAt = '';
+        foreach (($preview['comments'] ?? []) as $comment) {
+            $updatedAt = (string) ($comment['updatedAt'] ?? $comment['createdAt'] ?? '');
+            $updatedTime = strtotime($updatedAt);
+            if ($updatedTime !== false && $updatedTime > $sinceTime) {
+                $commentCount++;
+                if ($updatedAt > $latestCommentAt) {
+                    $latestCommentAt = $updatedAt;
+                }
+            }
+        }
+        if ($commentCount > 0) {
+            $newComments[] = [
+                'id' => (string) $preview['id'],
+                'name' => (string) $preview['clientName'],
+                'count' => $commentCount,
+                'at' => $latestCommentAt,
+            ];
+        }
+
+        $visitedAt = (string) ($preview['lastVisitedAt'] ?? '');
+        $visitedTime = strtotime($visitedAt);
+        if ($visitedTime !== false && $visitedTime > $sinceTime) {
+            $checked[] = [
+                'id' => (string) $preview['id'],
+                'name' => (string) $preview['clientName'],
+                'at' => $visitedAt,
+            ];
+        }
+
+        $expiresAt = (string) ($preview['expiresAt'] ?? '');
+        $expiresTime = strtotime($expiresAt);
+        $expirationPaused = !empty($preview['expirationPausedAt']);
+        if (!$expirationPaused && $expiresTime !== false && $expiresTime <= $nowTime) {
+            $expired[] = [
+                'id' => (string) $preview['id'],
+                'name' => (string) $preview['clientName'],
+                'at' => $expiresAt,
+            ];
+        }
+    }
+
+    $newestFirst = static fn(array $a, array $b): int => strcmp((string) ($b['at'] ?? ''), (string) ($a['at'] ?? ''));
+    usort($newComments, $newestFirst);
+    usort($checked, $newestFirst);
+    usort($expired, $newestFirst);
+
+    return [
+        'since' => $since,
+        'acknowledgedAt' => $now,
+        'newComments' => $newComments,
+        'checked' => $checked,
+        'expired' => $expired,
+    ];
 }
 
 function la_preview_error_message(Throwable $error): string
@@ -106,6 +171,28 @@ if ($action === 'state') {
     la_json(la_admin_state($data));
 }
 
+if ($action === 'dashboard-state') {
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        $data = la_read_store();
+        $data = la_update_pitch_reviews(la_normalize_assignments($data));
+        $now = la_now();
+        $activity = is_array($data['adminActivity'] ?? null) ? $data['adminActivity'] : [];
+        $since = trim((string) ($activity['lastDashboardAt'] ?? '')) ?: '1970-01-01T00:00:00+00:00';
+        $dashboard = la_dashboard_snapshot($data, $since, $now);
+        $data['adminActivity'] = array_merge($activity, ['lastDashboardAt' => $now]);
+        try {
+            la_write_store($data);
+            $state = la_admin_state($data);
+            $state['dashboard'] = $dashboard;
+            la_json($state);
+        } catch (LaStoreConflictException $error) {
+            if ($attempt === 4) {
+                la_error('Dashboard activity changed at the same time. Reload once more.', 409);
+            }
+        }
+    }
+}
+
 if ($action === 'yandex-status') {
     try {
         la_json(yd_import_status());
@@ -133,7 +220,7 @@ if ($action === 'yandex-list') {
     }
     try {
         $input = la_read_json_body();
-        la_json(yd_list((string) ($input['path'] ?? 'disk:/'), (int) ($input['offset'] ?? 0)));
+        la_json(yd_list((string) ($input['path'] ?? 'disk:/')));
     } catch (Throwable $error) {
         la_error($error->getMessage(), 400);
     }
@@ -343,16 +430,21 @@ if ($action === 'create-preview') {
         'shotIds' => [],
         'createdAt' => $now,
         'updatedAt' => $now,
-        'expiresAt' => la_add_days($now, 30),
-        'published' => true,
+        'readyAt' => null,
+        'expiresAt' => null,
+        'expirationPausedAt' => null,
+        'published' => false,
+        'showWatermark' => true,
         'revoked' => false,
         'revokedAt' => null,
         'allowDownload' => false,
         'syncStatus' => 'pending',
         'syncError' => '',
         'lastSyncedAt' => null,
+        'lastVisitedAt' => null,
         'sourceItems' => [],
     ]);
+    la_ensure_preview_route((string) $preview['token']);
     array_unshift($data['previews'], $preview);
     la_write_store($data);
     la_json(la_public_preview($preview), 201);
@@ -394,7 +486,26 @@ if ($action === 'save-preview') {
         $preview['expiresAt'] = la_input_datetime($input['expiresAt'], 'Expiration');
     }
     if (array_key_exists('published', $input)) {
-        $preview['published'] = (bool) $input['published'];
+        $wasPublished = (bool) $preview['published'];
+        $willPublish = (bool) $input['published'];
+        $now = la_now();
+        if ($wasPublished && !$willPublish && !empty($preview['readyAt'])) {
+            $preview['expirationPausedAt'] = $now;
+        } elseif (!$wasPublished && $willPublish && !empty($preview['expirationPausedAt'])) {
+            $pausedAt = strtotime((string) $preview['expirationPausedAt']);
+            $resumedAt = strtotime($now);
+            if ($pausedAt !== false && $resumedAt !== false && !empty($preview['expiresAt'])) {
+                $preview['expiresAt'] = la_add_seconds(
+                    (string) $preview['expiresAt'],
+                    max(0, $resumedAt - $pausedAt)
+                );
+            }
+            $preview['expirationPausedAt'] = null;
+        }
+        $preview['published'] = $willPublish;
+    }
+    if (array_key_exists('showWatermark', $input)) {
+        $preview['showWatermark'] = (bool) $input['showWatermark'];
     }
     if (array_key_exists('shotIds', $input)) {
         $availableShots = la_shot_map($data['shots'] ?? []);
@@ -414,6 +525,7 @@ if ($action === 'save-preview') {
     $preview['allowDownload'] = false;
     $preview['updatedAt'] = la_now();
     $preview = la_normalize_preview($preview);
+    la_ensure_preview_route((string) $preview['token']);
     $data['previews'][$index] = $preview;
 
     foreach ($data['shots'] as &$shot) {
@@ -648,7 +760,10 @@ if ($action === 'upload') {
         la_error('POST required.', 405);
     }
     try {
-        $result = yd_queue_gallery_uploads(is_array($_FILES['shots'] ?? null) ? $_FILES['shots'] : []);
+        $result = yd_queue_gallery_uploads(
+            is_array($_FILES['shots'] ?? null) ? $_FILES['shots'] : [],
+            trim((string) ($_POST['targetC'] ?? ''))
+        );
         $result['status'] = yd_import_status();
         la_json($result, 202);
     } catch (Throwable $error) {

@@ -139,8 +139,8 @@ def build_admin() -> None:
     write_text(
         target / ".user.ini",
         """
-upload_max_filesize = 128M
-post_max_size = 130M
+upload_max_filesize = 200M
+post_max_size = 205M
 max_file_uploads = 30
 """,
     )
@@ -151,6 +151,7 @@ declare(strict_types=1);
 
 // Client previews live on the main domain, not the admin domain.
 define('LIREAUTOUR_PREVIEW_BASE_URL', 'https://lireautour.ru');
+define('LIREAUTOUR_PREVIEW_ROOT', dirname(__DIR__) . '/lireautour.ru');
 """,
     )
     write_text(target / "index.php", "<?php\ndeclare(strict_types=1);\nrequire __DIR__ . '/main.php';")
@@ -180,7 +181,7 @@ RewriteRule ^main\.html$ main.php [R=302,L]
         target / "nginx-routes.conf.example",
         r"""
 # Paste inside the admin.lireautour.ru server block when Nginx does not read .htaccess.
-client_max_body_size 128m;
+client_max_body_size 210m;
 location ~ ^/data(?:/|$) { deny all; }
 location ~ ^/uploads/originals(?:/|$) { deny all; }
 location ~ ^/uploads/derivatives/previews(?:/|$) { deny all; }
@@ -257,7 +258,7 @@ The main and C roots read the data in `admin.lireautour.ru/`. If your host uses 
 1. Upload all seven folder contents.
 2. If the host is Nginx-only, paste each domain's `nginx-routes.conf.example` into that domain's additional Nginx directives. Apache reads `.htaccess` automatically; Nginx does not.
 3. Use PHP 8.0+ with `gd`, `curl`, `pdo_sqlite`, `openssl`, `mbstring`, and `fileinfo` enabled. The photo-bank worker also requires ImageMagick CLI at `/usr/bin/convert` for color-managed JPEG, PNG, and TIFF input.
-4. The packaged `.user.ini` requests PHP `upload_max_filesize = 128M`, `post_max_size = 130M`, and `max_file_uploads = 30`. Confirm that the selected PHP handler honors it. For every Nginx layer in front of the admin site, activate `client_max_body_size 128m` from the packaged route example.
+4. The packaged `.user.ini` requests PHP `upload_max_filesize = 200M`, `post_max_size = 205M`, and `max_file_uploads = 30`. Confirm that the selected PHP handler honors it. For every Nginx layer in front of the admin site, activate `client_max_body_size 210m` from the packaged route example.
 5. Give PHP write access to `admin.lireautour.ru/data/` and `admin.lireautour.ru/uploads/`.
 6. Add the one-minute photo import worker in ISPmanager CRON: `/usr/bin/php /var/www/account/data/www/admin.lireautour.ru/cron-yandex-import.php >> /var/www/account/data/www/admin.lireautour.ru/data/yandex-import.log 2>&1`.
 7. Open `admin.lireautour.ru/auth/setup.php`, enter the constant password `lireautour`, and register a passkey.

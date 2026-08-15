@@ -41,6 +41,7 @@ $page = null;
 $isPitch = false;
 $noindex = false;
 $description = '';
+$topic = (string) ($profile['topic'] ?? '');
 $shotIds = [];
 
 if ($slug !== '') {
@@ -79,6 +80,7 @@ foreach (la_unique_strings($shotIds) as $shotId) {
 $disabled = (!$isPitch && !$profile) || ($isPitch && !$page);
 $empty = !$disabled && count($shots) === 0;
 $cNumber = strtoupper($cId);
+$displayTopic = $topic !== '' ? strtoupper($topic) : '';
 $pitchLabel = '';
 if ($isPitch && $page) {
     $rootShotIds = la_unique_strings($profile['shotIds'] ?? []);
@@ -88,7 +90,7 @@ if ($isPitch && $page) {
     $createdDate = $createdAt === false ? '--.--' : gmdate('d.m', $createdAt);
     $pitchLabel = 'PITCH ' . str_pad((string) $removed, 2, '0', STR_PAD_LEFT) . ' ' . $createdDate;
 }
-$title = 'LIREAUTOUR M6 ' . $cNumber;
+$title = 'LIREAUTOUR M6 ' . $cNumber . ($topic !== '' ? ' — ' . $topic : '');
 ?><!doctype html>
 <html lang="ru">
   <head>
@@ -150,7 +152,10 @@ $title = 'LIREAUTOUR M6 ' . $cNumber;
         position: relative;
       }
 
-      .tag-stage--opening,
+      .tag-stage--opening {
+        height: calc(50vh + 22rem);
+      }
+
       .tag-stage--final {
         height: calc(50vh + 11rem);
       }
@@ -175,9 +180,18 @@ $title = 'LIREAUTOUR M6 ' . $cNumber;
 
       .collection-heading h1 {
         margin: 0;
-        font-size: 3rem;
+        font-size: 48px;
         font-weight: 600;
-        line-height: 3rem;
+        line-height: 48px;
+      }
+
+      .collection-topic {
+        display: block;
+        margin-top: 0.25rem;
+        font-size: 1rem;
+        font-weight: 600;
+        letter-spacing: normal;
+        line-height: 1rem;
       }
 
       .collection-heading p {
@@ -294,6 +308,10 @@ $title = 'LIREAUTOUR M6 ' . $cNumber;
       }
 
       @media (max-width: 768px) {
+        .tag-stage--opening {
+          height: calc(50vh + 11rem);
+        }
+
         .collection-footer {
           width: 95vw;
         }
@@ -318,7 +336,7 @@ $title = 'LIREAUTOUR M6 ' . $cNumber;
         <section class="tag-stage tag-stage--opening" aria-label="<?= la_h($cNumber) ?>">
           <div class="collection-heading">
             <h1><?= la_h($cNumber) ?></h1>
-            <?php if (trim($description) !== ''): ?><p><?= la_h($description) ?></p><?php endif; ?>
+            <?php if ($displayTopic !== ''): ?><span class="collection-topic"><?= la_h($displayTopic) ?></span><?php endif; ?>
           </div>
           <p class="project-tag"><span>LIREAUTOURDUMONDE</span><span>commercial photography project</span></p>
         </section>
@@ -354,7 +372,7 @@ $title = 'LIREAUTOUR M6 ' . $cNumber;
             <p>LAUNCHED AND CURATED BY ANTON AND <a href="https://photode.ru/">LUCIUS P.</a></p>
             <nav aria-label="LIREAUTOURDUMONDE contact links">
               <a href="https://t.me/lireautourdu">TELEGRAM</a>
-              <a href="https://www.instagram.com/astaroh/">INSTAGRAM</a>
+              <a href="https://www.instagram.com/_astaroh_/">INSTAGRAM</a>
               <a href="mailto:inbox@lireautour.ru">EMAIL</a>
             </nav>
           </footer>

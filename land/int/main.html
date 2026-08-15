@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="stuff/css/main.css">
+    <title>Lireautour</title>
+</head>
+<body>
+
+    
+    <div class="nav">
+        <p>lireautour</p>
+        <p>commercial photography project</p>
+    </div>
+
+    <div class="bav">
+        <a href="">contacts</a>
+        <a href="">index</a>
+    </div>
+
+    <img src="stuff/src/first/DSCF0067.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    <img src="stuff/src/first/DSCF0069 1.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    <img src="stuff/src/first/DSCF2934.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    <img src="stuff/src/first/DSCF6251.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    <img src="stuff/src/first/DSCF6304.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    <img src="stuff/src/first/DSCF6460.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    <img src="stuff/src/first/DSCF6461.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    <img src="stuff/src/first/DSCF8052.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    <img src="stuff/src/first/DSCF8598.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    <img src="stuff/src/first/DSCF8710.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    <img src="stuff/src/first/Untitled Capture1499.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    <img src="stuff/src/first/Untitled Capture1549.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p><img src="stuff/src/DSCF7549.jpg">
+    <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+    
+    <div id="gallery"></div>
+
+    <p class="lir">copyright 2026 lireautourdumonde<br>all right reserved</p>
+    <p class="lir">beta-release 6.0 by <a href="https://photode.ru/">photoderu</a><br><br><br><br><br></p>
+
+    <script>
+        const images = [
+        "DSCF7839 1.jpg",
+        "DSCF7843 1.jpg",
+        "DSCF7844 1.jpg",
+        "DSCF7847 1.jpg",
+          "DSCF7549.jpg","DSCF7584.jpg","DSCF7594.jpg","DSCF7596.jpg","DSCF7602.jpg",
+          "DSCF7617.jpg","DSCF7620.jpg","DSCF8034 1.jpg","DSCF8083.jpg","DSCF8109.jpg",
+          "DSCF8120.jpg","DSCF8121.jpg","DSCF8142.jpg","DSCF8596.jpg","DSCF8625.jpg",
+          "DSCF8628.jpg","DSCF8634.jpg","DSCF8637.jpg","DSCF8663.jpg","DSCF8667.jpg",
+          "DSCF8669.jpg","DSCF8673.jpg","DSCF8676.jpg","DSCF8679.jpg","DSCF8680.jpg",
+          "DSCF8685.jpg","DSCF8686.jpg","DSCF8687.jpg","DSCF8703.jpg","DSCF8704.jpg",
+          "DSCF8705.jpg","DSCF8721.jpg","DSCF8727.jpg","DSCF8738.jpg","DSCF8745.jpg",
+          "DSCF8753.jpg","DSCF8757.jpg","DSCF8763.jpg","DSCF8773.jpg","DSCF9468 1.jpg",
+          "DSCF9471.jpg","DSCF9475.jpg","DSCF9649.jpg","DSCF9872.JPG","DSCF9873.JPG",
+          "DSCF9878.JPG","DSCF9879.jpg","DSCF9883.JPG","DSCF9885.JPG","DSCF9889.JPG",
+          "DSCF9890.JPG","DSCF9896.JPG","DSCF9900.JPG","DSCF9905.JPG","DSCF9908.JPG",
+          "DSCF9912.JPG","DSCF9931.jpg","DSCF9946.jpg","DSCF9947 1.jpg","DSCF9950.jpg",
+          "DSCF9952.jpg","DSCF9953.jpg","DSCF9963.jpg","DSCF9980.jpg","DSCF9987.jpg",
+          "DSCF9997.jpg","DSCF9998.jpg","IMG_0288.JPG","IMG_0289.JPG","IMG_0290.JPG",
+          "IMG_0291.JPG","IMG_0292.JPG","IMG_0293.JPG","IMG_0294.JPG","IMG_0295.JPG",
+          "IMG_0296.JPG","IMG_0297.JPG","IMG_0298.JPG","IMG_0299.JPG","IMG_0300.JPG",
+          "IMG_0301.JPG","IMG_0302.JPG","IMG_0303.JPG","IMG_0304.JPG","IMG_0305.JPG",
+          "IMG_0306.JPG","IMG_0307.JPG","IMG_0308.JPG","IMG_0309.JPG","IMG_0310.JPG",
+          "IMG_0311.JPG","IMG_0312.JPG","IMG_0313.JPG","IMG_0314.JPG","IMG_0315.JPG",
+          "IMG_0316.JPG","Untitled Capture0456.jpg","Untitled Capture0467.jpg",
+          "Untitled Capture0468.jpg","Untitled Capture0472.jpg","Untitled Capture0473.jpg",
+          "Untitled Capture0478.JPG","Untitled Capture0479.JPG","Untitled Capture0481.JPG",
+          "Untitled Capture0482.JPG","Untitled Capture0487.JPG","Untitled Capture0502.JPG",
+          "Untitled Capture0518 1.JPG","Untitled Capture1368.jpg","Untitled Capture1370.jpg",
+          "Untitled Capture1371.jpg","Untitled Capture1374.jpg","Untitled Capture1377.jpg",
+          "Untitled Capture1411.jpg","Untitled Capture1413 1.jpg","Untitled Capture1416.jpg",
+          "Untitled Capture1420 1.jpg","Untitled Capture1446.jpg","Untitled Capture1448.jpg",
+          "Untitled Capture1452.jpg","Untitled Capture1461.jpg","Untitled Capture1504.jpg",
+          "Untitled Capture1505.jpg","Untitled Capture1506.jpg","Untitled Capture1528.jpg",
+          "Untitled Capture1543.jpg","Untitled Capture1545.jpg","Untitled Capture1551.jpg",
+          "Untitled Capture1573.jpg","Untitled Capture1579.jpg","Untitled Capture1591.jpg",
+          "Untitled Capture1592.jpg","Untitled Capture1593.jpg","Untitled Capture1611.jpg",
+          "Untitled Capture1613.jpg","Untitled Capture1653.jpg","Untitled Capture1654.jpg",
+          "Untitled Capture1655.jpg","Untitled Capture1657.jpg","Untitled Capture1824.jpg",
+          "Untitled Capture1880 2.jpg","Untitled Capture5857.jpg",
+        
+          // new added set
+          "DSCF5606.jpg","DSCF5607.jpg","DSCF5608.jpg","DSCF5610.jpg","DSCF5613.jpg",
+          "DSCF5626.jpg","DSCF5628.jpg","DSCF5629.jpg","DSCF5630.jpg","DSCF5633.jpg",
+          "DSCF5636.jpg","DSCF5640.jpg","DSCF5646.jpg","DSCF5648.jpg","DSCF5650.jpg",
+          "DSCF5662.jpg","DSCF5664.jpg","DSCF5665.jpg","DSCF5679.jpg","DSCF5681.jpg",
+          "DSCF5684.jpg","DSCF5685.jpg","DSCF5692.jpg","DSCF5697.jpg","DSCF5700.jpg",
+          "DSCF5701.jpg","DSCF5703.jpg","DSCF5710.jpg","DSCF5712.jpg","DSCF5713.jpg",
+          "DSCF5719.jpg","DSCF5726.jpg","DSCF5732.jpg"
+        ];
+        
+        // Fisher–Yates shuffle
+        for (let i = images.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [images[i], images[j]] = [images[j], images[i]];
+        }
+        
+        const gallery = document.getElementById("gallery");
+        
+        gallery.innerHTML = images.map(name => `
+          <img src="stuff/src/${name}">
+          <p class="lir">LIREAUTOURDUMONDE<br>commercial photography project</p>
+        `).join("");
+    </script>
+    <script>
+        document.addEventListener("contextmenu",kpg_nrci_cm, false);
+        if (nrci_opts['drag']=='1') {
+            document.addEventListener("dragstart",kpg_nrci_cm, false);
+            document.addEventListener("touchmove",kpg_nrci_cm, false);
+        }
+        if (nrci_opts['touch']=='1') {
+            document.addEventListener("touchstart",kpg_nrci_cm, false);
+        }
+        if (nrci_opts['gesture']=='1') {
+            document.addEventListener("gesturestart",kpg_nrci_cm, false);
+        }
+
+        function kpg_nrci_block(event) {
+            event.cancelBubble = true;
+            if(event.preventDefault != undefined) { event.preventDefault(); }
+            if(event.stopPropagation != undefined) { event.stopPropagation(); }
+            return false;
+        }
+        function kpg_nrci_cm(event) {
+            try {
+                if (event.target.tagName == "IMG") {
+                    event.cancelBubble = true;
+                    if(event.preventDefault) event.preventDefault();
+                    if(event.stopPropagation) event.stopPropagation();
+                    return false;
+                }
+            } catch(e) { console.log("NRI error:"+e); }
+
+            try {
+                if(!event.target.getAttribute("style")) return true;
+                if (event.target.style.backgroundImage 
+                    && event.target.style.backgroundImage!='none') {
+                        event.cancelBubble = true;
+                        if(event.preventDefault) event.preventDefault();
+                        if(event.stopPropagation) event.stopPropagation();
+                        return false;
+                }
+            } catch(e) { console.log("NRI error:"+e); }
+            return true;
+        }
+    </script>
+    <script>
+        jQuery(document).ready(function ($) {
+            $('.install-wp301').on('click',function(e){ /* ... */ });
+            $('.install-wpcaptcha').on('click',function(e){ /* ... */ });
+            function no_right_click_images_fix_dialog_close(event, ui) {
+                jQuery('.ui-widget-overlay').bind('click', function () {
+                    jQuery('#' + event.target.id).dialog('close');
+                });
+            }
+        });
+    </script>
+        
+        
+</body>
+</html>

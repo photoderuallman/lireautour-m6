@@ -52,7 +52,7 @@ Use PHP 8.0+ and enable:
 
 The photo-bank worker also uses the hosting ImageMagick CLI (`/usr/bin/convert`) for color-managed JPEG, PNG, and TIFF input. TIFF import is unavailable if neither that binary nor an equivalent configured converter exists.
 
-For phone Gallery uploads, the admin package includes a `.user.ini` requesting PHP `upload_max_filesize = 128M`, `post_max_size = 130M`, and `max_file_uploads = 30`; confirm that the selected PHP handler honors it. If Nginx is in front of the admin site, also set `client_max_body_size 128m`; Nginx does not activate the packaged example automatically.
+For phone Gallery uploads, the admin package includes a `.user.ini` requesting PHP `upload_max_filesize = 200M`, `post_max_size = 205M`, and `max_file_uploads = 30`; confirm that the selected PHP handler honors it. If Nginx is in front of the admin site, also set `client_max_body_size 210m`; Nginx does not activate the packaged example automatically.
 
 All seven sites should use the same PHP mode and system user. Add the physical `admin.lireautour.ru` path to `open_basedir` for `lireautour.ru` and C1–C5, otherwise they cannot read the central store.
 
