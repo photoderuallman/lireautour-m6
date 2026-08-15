@@ -5,6 +5,16 @@
   const endpoint = (name) => `${authBase}/${name}.php`;
   let activeLoginController = null;
   let activeLoginMode = "";
+  let autoRetryTimer = 0;
+  const autoLoginEnabled = Boolean(document.querySelector("[data-passkey-auto]"));
+
+  const scheduleAutoLogin = (delay = 1400) => {
+    if (!autoLoginEnabled || autoRetryTimer) return;
+    autoRetryTimer = window.setTimeout(() => {
+      autoRetryTimer = 0;
+      beginLogin(false);
+    }, delay);
+  };
 
   const setStatus = (message, tone = "") => {
     document.querySelectorAll("[data-auth-status]").forEach((statusNode) => {
@@ -107,6 +117,7 @@
     activeLoginController = controller;
     activeLoginMode = useConditional ? "conditional" : "explicit";
 
+    let shouldRetry = false;
     try {
       const options = convertLoginOptions(await postJson(endpoint("login-options")));
       const request = { publicKey: options.publicKey };
@@ -117,20 +128,25 @@
       const credential = await navigator.credentials.get(request);
       if (credential) {
         await finishLogin(credential);
+      } else {
+        shouldRetry = true;
       }
     } catch (error) {
       if (error.name === "NotAllowedError" || error.name === "AbortError") {
         if (!controller.signal.aborted) {
           setStatus("Passkey authentication was cancelled.", "");
         }
-        return;
+        shouldRetry = !controller.signal.aborted;
+      } else {
+        setStatus(error.message || "Passkey authentication failed.", "error");
+        shouldRetry = true;
       }
-      setStatus(error.message || "Passkey authentication failed.", "error");
     } finally {
       if (activeLoginController === controller) {
         activeLoginController = null;
         activeLoginMode = "";
       }
+      if (shouldRetry) scheduleAutoLogin();
     }
   };
 
@@ -182,5 +198,9 @@
     event.preventDefault();
     beginRegistration(form);
   });
+
+  if (autoLoginEnabled) {
+    scheduleAutoLogin(80);
+  }
 
 })();

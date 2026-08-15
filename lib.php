@@ -19,7 +19,18 @@ function la_default_c_topics(): array
         'c2' => 'ARCHITECTURE',
         'c3' => 'OUTDOOR',
         'c4' => 'FOOD',
-        'c5' => 'ART',
+        'c5' => 'PORTRAIT',
+    ];
+}
+
+function la_default_c_descriptions(): array
+{
+    return [
+        'c1' => 'Interiors shaped by space, material, light and exact perspective.',
+        'c2' => 'Architecture read through form, scale, context and the life around it.',
+        'c3' => 'Landscape, public space and structures in conversation with weather and place.',
+        'c4' => 'Food, hospitality and the atmosphere around a table.',
+        'c5' => 'Portraits of people at work, in place and without unnecessary performance.',
     ];
 }
 
@@ -94,11 +105,93 @@ function la_preview_public_url(string $token): string
     $base = defined('LIREAUTOUR_PREVIEW_BASE_URL')
         ? (string) constant('LIREAUTOUR_PREVIEW_BASE_URL')
         : (string) (getenv('LIREAUTOUR_PREVIEW_BASE_URL') ?: '');
-    $path = '/' . rawurlencode($token);
+    $path = '/preview.php?token=' . rawurlencode($token);
     if (trim($base) !== '') {
         return rtrim($base, '/') . $path;
     }
     return la_public_url($path);
+}
+
+function la_preview_publish_root(): string
+{
+    $configured = defined('LIREAUTOUR_PREVIEW_ROOT')
+        ? (string) constant('LIREAUTOUR_PREVIEW_ROOT')
+        : (string) (getenv('LIREAUTOUR_PREVIEW_ROOT') ?: '');
+    return rtrim(str_replace('\\', '/', trim($configured)), '/');
+}
+
+function la_write_preview_route_file(string $routeDir, string $filename, string $source): void
+{
+    $routeFile = $routeDir . '/' . $filename;
+    if (is_file($routeFile)) {
+        $existing = file_get_contents($routeFile);
+        if (is_string($existing) && hash_equals($source, $existing)) {
+            return;
+        }
+        if (!is_string($existing) || !str_contains($existing, 'Managed automatically by LIREAUTOUR Admin.')) {
+            throw new RuntimeException('The public Preview folder contains an unmanaged ' . $filename . ' file.');
+        }
+    }
+
+    $temporary = tempnam($routeDir, '.preview-route-');
+    if (!is_string($temporary)) {
+        throw new RuntimeException('Could not prepare the public Preview route.');
+    }
+    try {
+        if (file_put_contents($temporary, $source, LOCK_EX) === false) {
+            throw new RuntimeException('Could not write the public Preview route.');
+        }
+        @chmod($temporary, 0644);
+        if (!rename($temporary, $routeFile)) {
+            throw new RuntimeException('Could not publish the public Preview route.');
+        }
+    } finally {
+        if (is_file($temporary)) {
+            @unlink($temporary);
+        }
+    }
+}
+
+function la_ensure_preview_route(string $token): void
+{
+    $root = la_preview_publish_root();
+    if ($root === '') {
+        return;
+    }
+    if (!preg_match('/^[\p{L}\p{N}_-]{1,120}$/u', $token)) {
+        throw new RuntimeException('Preview URL contains unsupported characters.');
+    }
+    if (!is_dir($root)) {
+        throw new RuntimeException('Public Preview root is not available.');
+    }
+
+    $routeDir = $root . '/' . $token;
+    if (file_exists($routeDir) && !is_dir($routeDir)) {
+        throw new RuntimeException('The public Preview URL conflicts with an existing file.');
+    }
+    if (!is_dir($routeDir) && !mkdir($routeDir, 0775, true) && !is_dir($routeDir)) {
+        throw new RuntimeException('Could not create the public Preview folder.');
+    }
+
+    $routeSource = "<?php\n"
+        . "declare(strict_types=1);\n\n"
+        . "// Managed automatically by LIREAUTOUR Admin.\n"
+        . '$_GET[\'token\'] = ' . var_export($token, true) . ";\n"
+        . "require dirname(__DIR__) . '/preview.php';\n";
+    la_write_preview_route_file($routeDir, 'index.php', $routeSource);
+
+    $target = '/' . rawurlencode($token) . '/index.php';
+    $escapedTarget = htmlspecialchars($target, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $htmlSource = "<!doctype html>\n"
+        . "<!-- Managed automatically by LIREAUTOUR Admin. -->\n"
+        . "<html lang=\"en\"><head><meta charset=\"utf-8\">\n"
+        . "<meta name=\"robots\" content=\"noindex,nofollow,noarchive\">\n"
+        . '<meta http-equiv="refresh" content="0;url=' . $escapedTarget . "\">\n"
+        . "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
+        . "<title>LIREAUTOUR Preview</title></head><body>\n"
+        . '<a href="' . $escapedTarget . "\">Open Preview</a>\n"
+        . "</body></html>\n";
+    la_write_preview_route_file($routeDir, 'index.html', $htmlSource);
 }
 
 function la_data_dir(): string
@@ -152,17 +245,38 @@ function la_add_days($date, int $days): string
     return $source->modify('+' . $days . ' days')->format(DateTimeInterface::ATOM);
 }
 
+function la_add_hours($date, int $hours): string
+{
+    try {
+        $value = new DateTimeImmutable((string) $date);
+    } catch (Throwable $error) {
+        $value = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+    }
+    return $value->modify(($hours >= 0 ? '+' : '') . $hours . ' hours')->format(DateTimeInterface::ATOM);
+}
+
+function la_add_seconds($date, int $seconds): string
+{
+    try {
+        $value = new DateTimeImmutable((string) $date);
+    } catch (Throwable $error) {
+        $value = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+    }
+    return $value->modify(($seconds >= 0 ? '+' : '') . $seconds . ' seconds')->format(DateTimeInterface::ATOM);
+}
+
 function la_default_c_profiles(): array
 {
     $profiles = [];
     $topics = la_default_c_topics();
+    $descriptions = la_default_c_descriptions();
     foreach (la_c_ids() as $id) {
         $profiles[] = [
             'id' => $id,
             'label' => strtoupper($id),
             'topic' => $topics[$id] ?? '',
             'published' => $id === 'c1',
-            'description' => $id === 'c1' ? 'interior photography collection' : '',
+            'description' => $descriptions[$id] ?? '',
             'shotIds' => [],
         ];
     }
@@ -234,8 +348,14 @@ function la_read_store(): array
         $exists = false;
         foreach ($data['cProfiles'] as &$profile) {
             if (($profile['id'] ?? '') === $defaultProfile['id']) {
+                $storedTopic = strtoupper(trim((string) ($profile['topic'] ?? '')));
                 $profile['topic'] = (string) ($defaultProfile['topic'] ?? '');
-                if (!array_key_exists('description', $profile)) {
+                if (($defaultProfile['id'] ?? '') === 'c5' && $storedTopic !== 'PORTRAIT') {
+                    // One-way migration from the former ART/OBJECTS channel.
+                    // Once saved, the stored topic is PORTRAIT and future custom
+                    // portrait copy remains untouched.
+                    $profile['description'] = (string) ($defaultProfile['description'] ?? '');
+                } elseif (!array_key_exists('description', $profile) || trim((string) $profile['description']) === '') {
                     $profile['description'] = (string) ($profile['vibe'] ?? $defaultProfile['description']);
                 }
                 unset($profile['vibe'], $profile['bottomText'], $profile['featuredClientIds']);
@@ -489,6 +609,47 @@ function la_preview_token(): string
     return rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
 }
 
+function la_normalize_preview_comments($comments): array
+{
+    if (!is_array($comments)) {
+        return [];
+    }
+
+    $normalized = [];
+    $seen = [];
+    foreach ($comments as $comment) {
+        if (!is_array($comment)) {
+            continue;
+        }
+        $shotId = trim((string) ($comment['shotId'] ?? ''));
+        $text = preg_replace('/\s+/u', ' ', trim((string) ($comment['text'] ?? '')));
+        $text = is_string($text) ? $text : trim((string) ($comment['text'] ?? ''));
+        if ($shotId === '' || $text === '') {
+            continue;
+        }
+        if (function_exists('mb_substr')) {
+            $text = mb_substr($text, 0, 1500, 'UTF-8');
+        } else {
+            $text = substr($text, 0, 1500);
+        }
+        $now = la_now();
+        $createdAt = trim((string) ($comment['createdAt'] ?? '')) ?: $now;
+        $normalizedComment = [
+            'shotId' => $shotId,
+            'text' => $text,
+            'createdAt' => $createdAt,
+            'updatedAt' => trim((string) ($comment['updatedAt'] ?? '')) ?: $createdAt,
+        ];
+        if (isset($seen[$shotId])) {
+            $normalized[$seen[$shotId]] = $normalizedComment;
+            continue;
+        }
+        $seen[$shotId] = count($normalized);
+        $normalized[] = $normalizedComment;
+    }
+    return $normalized;
+}
+
 function la_normalize_preview(array $preview): array
 {
     $now = la_now();
@@ -506,15 +667,33 @@ function la_normalize_preview(array $preview): array
     $preview['shotIds'] = la_unique_strings($preview['shotIds'] ?? []);
     $preview['createdAt'] = $createdAt;
     $preview['updatedAt'] = trim((string) ($preview['updatedAt'] ?? '')) ?: $createdAt;
-    $preview['expiresAt'] = trim((string) ($preview['expiresAt'] ?? '')) ?: la_add_days($createdAt, 30);
+    $readyAt = trim((string) ($preview['readyAt'] ?? ''));
+    $legacyReadyPreview = $readyAt === '' && $status === 'ready';
+    if ($legacyReadyPreview) {
+        $readyAt = trim((string) ($preview['lastSyncedAt'] ?? '')) ?: $createdAt;
+    }
+    $preview['readyAt'] = $readyAt !== '' ? $readyAt : null;
+    $expiresAt = trim((string) ($preview['expiresAt'] ?? ''));
+    if ($readyAt !== '' && ($expiresAt === '' || $legacyReadyPreview)) {
+        $expiresAt = la_add_hours($readyAt, 24);
+    }
+    $preview['expiresAt'] = $expiresAt !== '' ? $expiresAt : null;
     $preview['published'] = array_key_exists('published', $preview) ? (bool) $preview['published'] : true;
+    $pausedAt = trim((string) ($preview['expirationPausedAt'] ?? ''));
+    if ($pausedAt === '' && !$preview['published'] && $readyAt !== '' && empty($preview['revoked'])) {
+        $pausedAt = (string) $preview['updatedAt'];
+    }
+    $preview['expirationPausedAt'] = $pausedAt !== '' ? $pausedAt : null;
+    $preview['showWatermark'] = array_key_exists('showWatermark', $preview) ? (bool) $preview['showWatermark'] : true;
     $preview['revoked'] = (bool) ($preview['revoked'] ?? false);
     $preview['revokedAt'] = !empty($preview['revokedAt']) ? (string) $preview['revokedAt'] : null;
     $preview['allowDownload'] = false;
     $preview['syncStatus'] = $status;
     $preview['syncError'] = trim((string) ($preview['syncError'] ?? ''));
     $preview['lastSyncedAt'] = !empty($preview['lastSyncedAt']) ? (string) $preview['lastSyncedAt'] : null;
+    $preview['lastVisitedAt'] = !empty($preview['lastVisitedAt']) ? (string) $preview['lastVisitedAt'] : null;
     $preview['sourceItems'] = array_values(is_array($preview['sourceItems'] ?? null) ? $preview['sourceItems'] : []);
+    $preview['comments'] = la_normalize_preview_comments($preview['comments'] ?? []);
     unset($preview['folderUrl'], $preview['watermarkLabel']);
 
     return $preview;
@@ -532,14 +711,19 @@ function la_public_preview(array $preview): array
         'shotIds' => $preview['shotIds'],
         'createdAt' => $preview['createdAt'],
         'updatedAt' => $preview['updatedAt'],
+        'readyAt' => $preview['readyAt'],
         'expiresAt' => $preview['expiresAt'],
+        'expirationPausedAt' => $preview['expirationPausedAt'],
         'published' => $preview['published'],
+        'showWatermark' => $preview['showWatermark'],
         'revoked' => $preview['revoked'],
         'revokedAt' => $preview['revokedAt'],
         'allowDownload' => false,
         'syncStatus' => $preview['syncStatus'],
         'syncError' => $preview['syncError'],
         'lastSyncedAt' => $preview['lastSyncedAt'],
+        'lastVisitedAt' => $preview['lastVisitedAt'],
+        'comments' => $preview['comments'],
     ];
 }
 
@@ -551,6 +735,30 @@ function la_preview_index(array $data, string $id): ?int
         }
     }
     return null;
+}
+
+function la_record_preview_visit(string $previewId, ?string $visitedAt = null): void
+{
+    $lastConflict = null;
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        $data = la_read_store();
+        $index = la_preview_index($data, $previewId);
+        if ($index === null) {
+            return;
+        }
+        $preview = la_normalize_preview($data['previews'][$index]);
+        $preview['lastVisitedAt'] = $visitedAt ?: la_now();
+        $data['previews'][$index] = $preview;
+        try {
+            la_write_store($data);
+            return;
+        } catch (LaStoreConflictException $error) {
+            $lastConflict = $error;
+        }
+    }
+    if ($lastConflict) {
+        throw $lastConflict;
+    }
 }
 
 function la_preview_by_token(array $data, string $token): ?array
@@ -1552,9 +1760,37 @@ function la_sync_preview_data(array $data, string $previewId): array
     $now = la_now();
     $preview['shotIds'] = la_unique_strings($newShotIds);
     $preview['sourceItems'] = $newSourceItems;
+    $oldSourceKeyByShot = [];
+    foreach ($existingItems as $sourceKey => $sourceItem) {
+        $oldShotId = is_array($sourceItem) ? (string) ($sourceItem['shotId'] ?? '') : '';
+        if ($oldShotId !== '') {
+            $oldSourceKeyByShot[$oldShotId] = (string) $sourceKey;
+        }
+    }
+    $newShotBySourceKey = [];
+    foreach ($newSourceItems as $sourceItem) {
+        if (is_array($sourceItem) && !empty($sourceItem['sourceKey']) && !empty($sourceItem['shotId'])) {
+            $newShotBySourceKey[(string) $sourceItem['sourceKey']] = (string) $sourceItem['shotId'];
+        }
+    }
+    foreach ($preview['comments'] as &$comment) {
+        $oldShotId = (string) ($comment['shotId'] ?? '');
+        $sourceKey = $oldSourceKeyByShot[$oldShotId] ?? '';
+        if ($sourceKey !== '' && isset($newShotBySourceKey[$sourceKey])) {
+            $comment['shotId'] = $newShotBySourceKey[$sourceKey];
+        }
+    }
+    unset($comment);
+    $preview['comments'] = la_normalize_preview_comments($preview['comments']);
     $preview['syncStatus'] = 'ready';
     $preview['syncError'] = $skippedItems > 0 ? 'Skipped ' . $skippedItems . ' unsupported source image' . ($skippedItems === 1 ? '' : 's') . '.' : '';
     $preview['lastSyncedAt'] = $now;
+    if (empty($preview['readyAt'])) {
+        $preview['readyAt'] = $now;
+        $preview['expiresAt'] = la_add_hours($now, 24);
+        $preview['expirationPausedAt'] = null;
+        $preview['published'] = true;
+    }
     $preview['updatedAt'] = $now;
     $data['previews'][$index] = $preview;
 

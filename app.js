@@ -7,7 +7,14 @@
     c2: "ARCHITECTURE",
     c3: "OUTDOOR",
     c4: "FOOD",
-    c5: "ART"
+    c5: "PORTRAIT"
+  };
+  const C_DESCRIPTIONS = {
+    c1: "Interiors shaped by space, material, light and exact perspective.",
+    c2: "Architecture read through form, scale, context and the life around it.",
+    c3: "Landscape, public space and structures in conversation with weather and place.",
+    c4: "Food, hospitality and the atmosphere around a table.",
+    c5: "Portraits of people at work, in place and without unnecessary performance."
   };
   const app = document.getElementById("app");
   if (!app) return;
@@ -24,6 +31,8 @@
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || "";
   const demoMode = document.querySelector('meta[name="lireautour-demo"]')?.content === "true";
   const jsonHeaders = { "Content-Type": "application/json", "X-CSRF-Token": csrfToken };
+  const DISK_SORT_STORAGE_KEY = "lireautour:disk-sort";
+  const DISK_SORT_OPTIONS = new Set(["name-asc", "name-desc", "created-desc", "created-asc", "modified-desc", "modified-asc"]);
   const emptyState = {
     shots: [],
     clients: [],
@@ -64,10 +73,14 @@
     importPolling: false,
     appliedReadyCount: null,
     pendingStateRefresh: false,
+    backgroundRenderPending: false,
     diskStatus: null,
     diskLoading: false,
     diskBrowserOpen: false,
     diskListing: null,
+    diskFilter: "",
+    diskSort: storedDiskSort(),
+    diskClientId: "",
     diskSelection: new Map(),
     diskFolders: new Map(),
     diskError: "",
@@ -110,6 +123,25 @@
 
   function normalizeText(value) {
     return String(value || "").trim().toLowerCase();
+  }
+
+  function storedDiskSort() {
+    try {
+      const value = window.localStorage.getItem(DISK_SORT_STORAGE_KEY) || "name-asc";
+      return DISK_SORT_OPTIONS.has(value) ? value : "name-asc";
+    } catch {
+      return "name-asc";
+    }
+  }
+
+  function rememberDiskSort(value) {
+    if (!DISK_SORT_OPTIONS.has(value)) return;
+    ui.diskSort = value;
+    try {
+      window.localStorage.setItem(DISK_SORT_STORAGE_KEY, value);
+    } catch {
+      // Sorting still works for this session when browser storage is blocked.
+    }
   }
 
   function slugify(value) {
@@ -190,7 +222,7 @@
         label: id.toUpperCase(),
         topic: C_TOPICS[id],
         published: Boolean(profile.published),
-        description: profile.description || "",
+        description: profile.description || C_DESCRIPTIONS[id],
         shotIds: [...(profile.shotIds || [])]
       };
     });
@@ -207,7 +239,9 @@
       ...preview,
       clientName: preview.clientName || "Untitled preview",
       shotIds: [...(preview.shotIds || [])],
+      comments: Array.isArray(preview.comments) ? preview.comments : [],
       published: preview.published !== false,
+      showWatermark: preview.showWatermark !== false,
       revoked: Boolean(preview.revoked),
       allowDownload: Boolean(preview.allowDownload)
     }));
@@ -244,6 +278,7 @@
         id: value.id,
         clientName: value.clientName || "",
         published: Boolean(value.published),
+        showWatermark: value.showWatermark !== false,
         expiresAt: value.expiresAt || "",
         allowDownload: Boolean(value.allowDownload),
         shotIds: [...(value.shotIds || [])]
@@ -343,9 +378,9 @@
 
   function formatQuota(value) {
     const bytes = Number(value || 0);
-    const megabytes = bytes / (1024 ** 2);
-    if (!Number.isFinite(megabytes) || megabytes <= 0) return "—";
-    return `${Math.round(megabytes).toLocaleString("en-US")} MB`;
+    const gigabytes = bytes / (1024 ** 3);
+    if (!Number.isFinite(gigabytes) || gigabytes <= 0) return "—";
+    return `${Math.round(gigabytes).toLocaleString("en-US")} GB`;
   }
 
   function diskSelectedCount() {
@@ -353,7 +388,7 @@
   }
 
   async function loadDiskStatus({ silent = false } = {}) {
-    if (demoMode || ui.diskLoading) return;
+    if (ui.diskLoading) return;
     ui.diskLoading = true;
     if (!silent) render();
     try {
@@ -369,29 +404,46 @@
   }
 
   async function applyImportStatus(status) {
-    if (!status) return;
+    if (!status) return { statusChanged: false, stateChanged: false };
     const previouslyActive = hasActiveImports();
     const readyCount = Number(status.readyCount || 0);
+    const previousFingerprint = JSON.stringify({
+      readyCount: Number(ui.diskStatus?.readyCount || 0),
+      activeCount: Number(ui.diskStatus?.activeCount || 0),
+      jobs: (ui.diskStatus?.jobs || []).map((job) => [job.id, job.status, job.error])
+    });
     if (ui.appliedReadyCount === null) ui.appliedReadyCount = Number(ui.diskStatus?.readyCount || 0);
     ui.diskStatus = status;
+    const nextFingerprint = JSON.stringify({
+      readyCount,
+      activeCount: Number(status.activeCount || 0),
+      jobs: (status.jobs || []).map((job) => [job.id, job.status, job.error])
+    });
+    let stateChanged = false;
     const finishedLastActiveJob = previouslyActive && !hasActiveImports();
     if (readyCount > Number(ui.appliedReadyCount || 0) || finishedLastActiveJob) {
       try {
         state = normalizeState(await request("state"));
         ui.appliedReadyCount = readyCount;
         ui.pendingStateRefresh = false;
+        stateChanged = true;
       } catch {
         ui.pendingStateRefresh = true;
       }
     }
+    return {
+      statusChanged: previousFingerprint !== nextFingerprint,
+      stateChanged
+    };
   }
 
-  async function loadDiskFolder(path = "disk:/", offset = 0) {
+  async function loadDiskFolder(path = "disk:/") {
     ui.diskError = "";
     ui.diskLoading = true;
     render();
     try {
-      ui.diskListing = await postJson("yandex-list", { path, offset });
+      ui.diskListing = await postJson("yandex-list", { path });
+      ui.diskFilter = "";
     } catch (error) {
       ui.diskError = error.message || "Could not open this Disk folder.";
     } finally {
@@ -407,13 +459,15 @@
       return;
     }
     if (!ui.diskStatus?.connected) {
-      showToast("Request a Yandex code, then paste it in Photos.", "error", 5000);
+      showToast("Request a Yandex code, then paste it in Frames.", "error", 5000);
       window.requestAnimationFrame(() => app.querySelector('[data-yandex-code]')?.focus());
       return;
     }
     ui.diskBrowserOpen = true;
     ui.diskSelection = new Map();
     ui.diskFolders = new Map();
+    ui.diskFilter = "";
+    ui.diskClientId = "";
     ui.diskListing = null;
     await loadDiskFolder();
   }
@@ -423,11 +477,10 @@
     ui.diskImporting = true;
     render();
     try {
-      const clientId = app.querySelector("[data-disk-client]")?.value || "";
       const result = await postJson("yandex-import", {
         items: [...ui.diskSelection.values()],
         folderPaths: [...ui.diskFolders.keys()],
-        clientId
+        clientId: ui.diskClientId
       });
       await applyImportStatus(result.status);
       ui.diskBrowserOpen = false;
@@ -462,14 +515,40 @@
       ui.importPolling = true;
       try {
         const status = await request("yandex-status");
-        await applyImportStatus(status);
+        const changes = await applyImportStatus(status);
+        if (changes.statusChanged) updateDiskPanelLive();
+        if (changes.stateChanged) requestBackgroundRender();
       } catch {
         // Keep background status refresh quiet; explicit actions still surface errors.
       } finally {
         ui.importPolling = false;
-        render();
+        scheduleImportPoll();
       }
     }, 3000);
+  }
+
+  function activeControlNeedsStability() {
+    const active = document.activeElement;
+    return Boolean(active && app.contains(active) && active.matches("input, textarea, select, [contenteditable='true']"));
+  }
+
+  function requestBackgroundRender() {
+    if (ui.diskBrowserOpen || activeControlNeedsStability()) {
+      ui.backgroundRenderPending = true;
+      return;
+    }
+    ui.backgroundRenderPending = false;
+    render();
+  }
+
+  function updateDiskPanelLive() {
+    const connection = app.querySelector("[data-disk-connection]");
+    if (connection) {
+      connection.textContent = ui.diskStatus?.connected ? "Connected" : ui.diskStatus?.configured ? "Not connected" : "Setup incomplete";
+      connection.classList.toggle("is-ready", Boolean(ui.diskStatus?.connected));
+    }
+    const jobs = app.querySelector("[data-disk-jobs]");
+    if (jobs) jobs.innerHTML = renderDiskJobs(ui.diskStatus);
   }
 
   function clientMap() {
@@ -490,7 +569,7 @@
       if ((profile.shotIds || []).includes(shotId)) pages.push(profile.id.toUpperCase());
     });
     state.pitches.forEach((pitch) => {
-      if ((pitch.shotIds || []).includes(shotId)) pages.push(`${pitch.parentC.toUpperCase()} pitch`);
+      if ((pitch.shotIds || []).includes(shotId)) pages.push(`${pitch.parentC.toUpperCase()} page`);
     });
     state.previews.forEach((preview) => {
       if ((preview.shotIds || []).includes(shotId)) pages.push(`${preview.clientName} preview`);
@@ -507,17 +586,17 @@
   }
 
   function publicPreviewUrl(preview) {
-    return preview.publicUrl || `https://lireautour.ru/${encodeURIComponent(preview.token || "")}`;
+    return `https://lireautour.ru/preview.php?token=${encodeURIComponent(preview.token || "")}`;
   }
 
   function currentTitle() {
-    if (route.page === "overview") return "Overview";
-    if (route.page === "frames") return "Photos";
+    if (route.page === "overview") return "Studio desk";
+    if (route.page === "frames") return "Frames";
     if (route.page === "previews") return "Previews";
-    if (route.page === "settings") return "Security";
-    if (route.page === "c") return `${route.cId.toUpperCase()} · ${draft?.topic || C_TOPICS[route.cId]}`;
-    if (route.page === "pitch") return `${route.cId.toUpperCase()} · Pitch`;
-    if (route.page === "preview") return draft?.clientName || "Preview";
+    if (route.page === "settings") return "Access";
+    if (route.page === "c") return `${route.cId.toUpperCase()} / ${draft?.topic || C_TOPICS[route.cId]}`;
+    if (route.page === "pitch") return `${route.cId.toUpperCase()} / C-page`;
+    if (route.page === "preview") return draft?.clientName || "Previews";
     return "LIREAUTOUR";
   }
 
@@ -550,27 +629,27 @@
         <div class="sidebar-head">
           <button type="button" class="admin-brand" data-route="overview" aria-label="LIREAUTOUR admin home">
             <span class="admin-monogram">L/A</span>
-            <span class="admin-brand-copy"><strong>LIREAUTOUR</strong><small>ADMIN</small></span>
+            <span class="admin-brand-copy"><strong>LIREAUTOUR</strong><small>STUDIO INDEX</small></span>
           </button>
           <button type="button" class="icon-button sidebar-close" data-action="toggle-nav" aria-label="Close navigation">${icons.close}</button>
         </div>
 
         <nav class="sidebar-nav" aria-label="Workspace">
-          ${navItem("overview", "Overview", "overview")}
-          ${navItem("frames", "Photos", "frames")}
+          ${navItem("overview", "Desk", "overview")}
+          ${navItem("frames", "Frames", "frames")}
           ${navItem("previews", "Previews", "previews")}
         </nav>
 
         <div class="sidebar-section">
-          <p class="sidebar-label">C PAGES</p>
-          <nav class="collection-nav" aria-label="C pages">${cItems}</nav>
+          <p class="sidebar-label">C-PAGES</p>
+          <nav class="collection-nav" aria-label="C-pages">${cItems}</nav>
         </div>
 
         <div class="sidebar-foot">
-          ${navItem("settings", "Security", "settings")}
+          ${navItem("settings", "Access", "settings")}
           <div class="identity-row">
             <span class="identity-avatar">${escapeHtml(identity.slice(0, 1).toUpperCase())}</span>
-            <span><strong>${escapeHtml(identity)}</strong><small>Owner workspace</small></span>
+            <span><strong>${escapeHtml(identity)}</strong><small>Studio workspace</small></span>
             <a class="icon-button" href="./logout.php" aria-label="Log out">${icons.arrow}</a>
           </div>
         </div>
@@ -596,7 +675,7 @@
       back = `<button type="button" class="icon-button mobile-back" data-route="c/${route.cId}" aria-label="Back to ${route.cId.toUpperCase()}">${icons.back}</button>`;
       actions = `<a class="button ghost-button" href="${escapeHtml(publicPitchUrl(draft))}" target="_blank" rel="noreferrer">Open page ${icons.external}</a>${saveButton()}`;
     } else if (route.page === "c") {
-      actions = `<button type="button" class="button ghost-button" data-action="new-pitch">${icons.add} New pitch</button>${saveButton()}`;
+      actions = `<a class="button ghost-button" href="${escapeHtml(publicCUrl(route.cId))}" target="_blank" rel="noreferrer">Open page ${icons.external}</a>${saveButton()}`;
     } else if (route.page === "preview") {
       back = `<button type="button" class="icon-button mobile-back" data-route="previews" aria-label="Back to previews">${icons.back}</button>`;
       actions = `<button type="button" class="button ghost-button" data-action="copy-preview-link">${icons.copy} Copy link</button>${saveButton()}`;
@@ -627,50 +706,62 @@
       .slice(0, 3);
     const bank = bankShots();
     const assigned = bank.filter((shot) => pageUsage(shot.id).length > 0).length;
+    const liveChannels = state.cProfiles.filter((profile) => profile.published).length;
     return `
       <section class="page overview-page">
+        <header class="overview-hero studio-hero">
+          <p class="eyebrow">LIREAUTOUR / WORKING INDEX</p>
+          <h2>One desk for the image, the edit and the handoff.</h2>
+          <p>Keep the library coherent, shape each public channel and deliver client work without leaving the studio system.</p>
+        </header>
+
         <div class="quick-actions" aria-label="Quick actions">
           <button type="button" class="quick-action quick-action-primary" data-action="toggle-preview-form">
             <span class="quick-action-icon">${icons.previews}</span>
-            <span><strong>Create client preview</strong><small>Name + Yandex Disk link</small></span>
+            <span><strong>Create a Preview</strong><small>Name + Yandex Disk link</small></span>
             ${icons.arrow}
           </button>
           <button type="button" class="quick-action" data-action="choose-upload" ${ui.uploadActive ? "disabled" : ""}>
             <span class="quick-action-icon">${icons.upload}</span>
-            <span><strong>Add photos to bank</strong><small>Curate once, use anywhere</small></span>
+            <span><strong>Add to Frames</strong><small>Curate once, publish anywhere</small></span>
             ${icons.arrow}
           </button>
         </div>
 
         <section class="overview-section">
-          <div class="section-heading"><div><h2>Current material</h2></div></div>
+          <div class="section-heading"><div><p class="eyebrow">AT A GLANCE</p><h2>Current material</h2></div></div>
           <div class="metric-line">
             <article><strong class="tabular">${bank.length}</strong><span>photos</span></article>
             <article><strong class="tabular">${assigned}</strong><span>in use</span></article>
-            <article><strong class="tabular">${state.clients.length}</strong><span>clients</span></article>
+            <article><strong class="tabular">${liveChannels}/5</strong><span>C-pages live</span></article>
             <article><strong class="tabular">${state.previews.length}</strong><span>previews</span></article>
           </div>
         </section>
 
-        <div class="overview-columns">
-          <section class="overview-section">
-            <div class="section-heading"><div><h2>C pages</h2></div></div>
-            <div class="flat-list">
+        <section class="overview-section channel-index-section">
+            <div class="section-heading"><div><p class="eyebrow">C1—C5</p><h2>C-pages</h2></div><small class="section-note">Five themed pages for the work.</small></div>
+            <div class="channel-index">
               ${state.cProfiles.map((profile) => `
-                <button type="button" class="flat-row" data-route="c/${profile.id}">
-                  <strong class="flat-code">${profile.id.toUpperCase()}</strong>
-                  <span><b>${escapeHtml(profile.topic || C_TOPICS[profile.id])}</b><small>${(profile.shotIds || []).length} photos · ${state.pitches.filter((pitch) => pitch.parentC === profile.id).length} pitches</small></span>
-                  ${icons.arrow}
+                <button type="button" class="channel-card${profile.id === "c5" ? " is-portrait" : ""}" data-route="c/${profile.id}">
+                  <span class="channel-card-top"><strong>${profile.id.toUpperCase()}</strong><i class="${profile.published ? "is-live" : ""}">${profile.published ? "LIVE" : "DRAFT"}</i></span>
+                  <span class="channel-card-copy"><b>${escapeHtml(profile.topic || C_TOPICS[profile.id])}</b><small>${escapeHtml(profile.description || C_DESCRIPTIONS[profile.id])}</small></span>
+                  <span class="channel-card-foot"><em>${(profile.shotIds || []).length} photos</em>${icons.arrow}</span>
                 </button>
               `).join("")}
             </div>
-          </section>
+        </section>
 
+        <div class="overview-columns">
           <section class="overview-section">
-            <div class="section-heading"><div><h2>Recent previews</h2></div><button type="button" class="text-button" data-route="previews">View all</button></div>
+            <div class="section-heading"><div><p class="eyebrow">PREVIEWS</p><h2>Recent previews</h2></div><button type="button" class="text-button" data-route="previews">View all</button></div>
             <div class="flat-list">
               ${recentPreviews.length ? recentPreviews.map((preview) => renderPreviewRow(preview)).join("") : renderEmptyRow("No previews yet", "Create one with a client name and a Yandex Disk link.")}
             </div>
+          </section>
+
+          <section class="overview-section studio-note">
+            <p class="eyebrow">WORKING PRINCIPLE</p>
+            <blockquote>Every frame enters once. Every edit remains deliberate. Every client sees only what belongs to them.</blockquote>
           </section>
         </div>
       </section>
@@ -711,10 +802,10 @@
         </header>
 
         ${filtered.length ? `
-          <div class="photo-grid" aria-label="Photo bank">
+          <div class="photo-grid" aria-label="Frames">
             ${filtered.map((shot) => renderBankShot(shot)).join("")}
           </div>
-        ` : `<div class="large-empty"><span>${icons.frames}</span><h3>${availableShots.length ? "Nothing matches" : "The photo bank is empty"}</h3><p>${availableShots.length ? "Try a shorter search." : "Add finished images from Gallery or Disk."}</p><div class="large-empty-actions"><button type="button" class="button primary-button" data-action="choose-upload" ${ui.uploadActive ? "disabled" : ""}>${icons.upload} Gallery</button><button type="button" class="button ghost-button" data-action="open-disk">${icons.disk} Browse Disk</button></div></div>`}
+        ` : `<div class="large-empty"><span>${icons.frames}</span><h3>${availableShots.length ? "Nothing matches" : "Frames is empty"}</h3><p>${availableShots.length ? "Try a shorter search." : "Add finished images from Gallery or Disk."}</p><div class="large-empty-actions"><button type="button" class="button primary-button" data-action="choose-upload" ${ui.uploadActive ? "disabled" : ""}>${icons.upload} Gallery</button><button type="button" class="button ghost-button" data-action="open-disk">${icons.disk} Browse Disk</button></div></div>`}
       </section>
       ${renderDiskBrowser()}
     `;
@@ -736,17 +827,11 @@
         : !disk?.connected
           ? "Not connected"
           : "Connected";
-    const jobs = Array.isArray(disk?.jobs)
-      ? disk.jobs
-        .filter((job) => !["Ready"].includes(job.status))
-        .sort((a, b) => Number(b.status === "Error") - Number(a.status === "Error"))
-        .slice(0, 5)
-      : [];
     return `
-      <section class="photo-bank-panel" aria-label="Photo bank controls">
+      <section class="photo-bank-panel" aria-label="Frames controls">
         <div class="disk-account">
           <div class="disk-summary">
-            <div class="disk-summary-title"><span class="disk-mark">${icons.disk}</span><div><strong>Yandex Disk</strong><small class="${disk?.connected ? "is-ready" : ""}">${escapeHtml(status)}</small></div></div>
+            <div class="disk-summary-title"><span class="disk-mark">${icons.disk}</span><div><strong>Yandex Disk</strong><small data-disk-connection class="${disk?.connected ? "is-ready" : ""}">${escapeHtml(status)}</small></div></div>
             <div class="disk-summary-meta">
               ${storageLabel ? `<span title="${escapeHtml(storageTitle)}">${escapeHtml(storageLabel)}</span>` : ""}
               ${disk?.connected ? `<button type="button" class="text-button" data-action="open-disk">Browse</button>` : ""}
@@ -759,10 +844,7 @@
               <button class="button primary-button" type="submit" ${ui.diskConnecting ? "disabled" : ""}>${ui.diskConnecting ? "Connecting…" : "Connect"}</button>
             </form>
           ` : ""}
-          ${jobs.length ? `<div class="disk-jobs">${jobs.map((job) => {
-            const origin = job.sourceType === "gallery" ? "Gallery" : "Disk";
-            return `<p${job.error ? ` class="has-error"` : ""}><span><i>${origin}</i><em>${escapeHtml(job.name || "Image")}</em>${job.error ? `<small>${escapeHtml(job.error)}</small>` : ""}</span><b>${escapeHtml(job.status || "Queued")}</b></p>`;
-          }).join("")}</div>` : ""}
+          <div data-disk-jobs>${renderDiskJobs(disk)}</div>
           ${ui.diskError && !ui.diskBrowserOpen ? `<p class="disk-error">${escapeHtml(ui.diskError)}</p>` : ""}
         </div>
         <div class="photo-clients">
@@ -779,10 +861,42 @@
     `;
   }
 
+  function renderDiskJobs(disk) {
+    const jobs = Array.isArray(disk?.jobs)
+      ? disk.jobs
+        .filter((job) => !["Ready"].includes(job.status))
+        .sort((a, b) => Number(b.status === "Error") - Number(a.status === "Error"))
+        .slice(0, 5)
+      : [];
+    if (!jobs.length) return "";
+    return `<div class="disk-jobs">${jobs.map((job) => {
+      const origin = job.sourceType === "gallery" ? "Gallery" : "Disk";
+      return `<p${job.error ? ` class="has-error"` : ""}><span><i>${origin}</i><em>${escapeHtml(job.name || "Image")}</em>${job.error ? `<small>${escapeHtml(job.error)}</small>` : ""}</span><b>${escapeHtml(job.status || "Queued")}</b></p>`;
+    }).join("")}</div>`;
+  }
+
+  function sortedDiskEntries(listing) {
+    const query = normalizeText(ui.diskFilter);
+    const entries = [...(listing?.entries || [])].filter((entry) => !query || normalizeText(entry.name).includes(query));
+    const [field, direction] = ui.diskSort.split("-");
+    const multiplier = direction === "asc" ? 1 : -1;
+    entries.sort((a, b) => {
+      if (field === "name") {
+        return String(a.name || "").localeCompare(String(b.name || ""), undefined, { numeric: true, sensitivity: "base" }) * multiplier;
+      }
+      const aTime = Date.parse(a[field] || "") || 0;
+      const bTime = Date.parse(b[field] || "") || 0;
+      if (aTime !== bTime) return (aTime - bTime) * multiplier;
+      return String(a.name || "").localeCompare(String(b.name || ""), undefined, { numeric: true, sensitivity: "base" });
+    });
+    return entries;
+  }
+
   function renderDiskBrowser() {
     if (!ui.diskBrowserOpen) return "";
     const listing = ui.diskListing;
-    const entries = listing?.entries || [];
+    const entries = sortedDiskEntries(listing);
+    const allEntryCount = (listing?.entries || []).length;
     const path = listing?.path || "disk:/";
     const parent = path.replace(/\/?[^/]+$/, "") || "disk:/";
     return `
@@ -796,6 +910,18 @@
           <div class="disk-browser-path">
             ${path !== "disk:/" ? `<button type="button" class="text-button" data-action="disk-open-folder" data-path="${escapeHtml(parent)}">${icons.back} Back</button>` : ""}
             <span>${escapeHtml(path.replace(/^disk:\/?/, "Disk / ") || "Disk")}</span>
+            <small>${allEntryCount ? `${entries.length} of ${allEntryCount}` : ""}</small>
+          </div>
+          <div class="disk-browser-tools">
+            <label class="search-field"><span class="sr-only">Search by name</span><input type="search" value="${escapeHtml(ui.diskFilter)}" placeholder="Search by name" data-filter="disk" autocomplete="off" /></label>
+            <label class="compact-select"><span class="sr-only">Sort Disk items</span><select data-disk-sort>
+              <option value="name-asc"${ui.diskSort === "name-asc" ? " selected" : ""}>Alphabet · A–Z</option>
+              <option value="name-desc"${ui.diskSort === "name-desc" ? " selected" : ""}>Alphabet · Z–A</option>
+              <option value="created-desc"${ui.diskSort === "created-desc" ? " selected" : ""}>Date added · newest</option>
+              <option value="created-asc"${ui.diskSort === "created-asc" ? " selected" : ""}>Date added · oldest</option>
+              <option value="modified-desc"${ui.diskSort === "modified-desc" ? " selected" : ""}>Edited · newest</option>
+              <option value="modified-asc"${ui.diskSort === "modified-asc" ? " selected" : ""}>Edited · oldest</option>
+            </select></label>
           </div>
           ${ui.diskError ? `<p class="disk-error disk-browser-error">${escapeHtml(ui.diskError)}</p>` : ""}
           ${ui.diskLoading ? `<div class="disk-loading">Loading…</div>` : `
@@ -803,15 +929,15 @@
               ${entries.length ? entries.map((entry) => {
                 const selected = entry.type === "dir" ? ui.diskFolders.has(entry.path) : ui.diskSelection.has(entry.path);
                 return `<article class="disk-entry${selected ? " is-selected" : ""}">
-                  ${entry.type === "file" ? `<img src="${escapeHtml(entry.thumbnailUrl)}" alt="" loading="lazy" />` : `<span class="disk-folder">${icons.frames}</span>`}
-                  <div><strong title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</strong><small>${entry.type === "dir" ? "Folder" : formatBytes(entry.size)}</small></div>
+                  ${entry.type === "file" ? `<span class="disk-thumb"><img src="${escapeHtml(entry.thumbnailUrl)}" alt="" loading="lazy" decoding="async" data-disk-thumbnail /><i>${icons.frames}</i></span>` : `<span class="disk-folder">${icons.frames}</span>`}
+                  <div><strong title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</strong><small>${entry.type === "dir" ? "Folder" : `${formatBytes(entry.size)} · edited ${dateLabel(entry.modified, "unknown")}`}</small></div>
                   ${entry.type === "dir" ? `<div class="disk-entry-actions"><button type="button" class="icon-button" data-action="disk-open-folder" data-path="${escapeHtml(entry.path)}" aria-label="Open ${escapeHtml(entry.name)}">${icons.arrow}</button><button type="button" class="icon-button" data-action="disk-toggle-folder" data-path="${escapeHtml(entry.path)}" aria-label="${selected ? "Remove" : "Import"} ${escapeHtml(entry.name)} recursively">${selected ? icons.check : icons.add}</button></div>` : `<button type="button" class="disk-select" data-action="disk-toggle-file" data-path="${escapeHtml(entry.path)}" aria-label="${selected ? "Remove" : "Select"} ${escapeHtml(entry.name)}">${selected ? icons.check : icons.add}</button>`}
                 </article>`;
-              }).join("") : `<div class="large-empty"><h3>No supported images or folders here</h3></div>`}
+              }).join("") : `<div class="large-empty"><h3>${allEntryCount ? "No names match" : "No supported images or folders here"}</h3>${allEntryCount ? "<p>Try a shorter search.</p>" : ""}</div>`}
             </div>
           `}
           <footer class="modal-foot disk-browser-foot">
-            <div><span>${diskSelectedCount()} selected</span><label class="compact-select"><span class="sr-only">Client</span><select data-disk-client><option value="">No client</option>${state.clients.map((client) => `<option value="${escapeHtml(client.id)}">${escapeHtml(client.name)}</option>`).join("")}</select></label></div>
+            <div><span>${diskSelectedCount()} selected</span><label class="compact-select"><span class="sr-only">Client</span><select data-disk-client><option value="">No client</option>${state.clients.map((client) => `<option value="${escapeHtml(client.id)}"${client.id === ui.diskClientId ? " selected" : ""}>${escapeHtml(client.name)}</option>`).join("")}</select></label></div>
             <button type="button" class="button primary-button" data-action="disk-import" ${!diskSelectedCount() || ui.diskImporting ? "disabled" : ""}>${ui.diskImporting ? "Queueing…" : "Import"}</button>
           </footer>
         </section>
@@ -870,34 +996,34 @@
   function renderCEditor() {
     if (!draft) return `<section class="page"><div class="large-empty"><h3>Collection not found</h3></div></section>`;
     const isPitch = route.page === "pitch";
-    const pitches = state.pitches.filter((pitch) => pitch.parentC === route.cId);
 
     return `
       <section class="page editor-page">
         <div class="editor-grid">
           <div class="editor-main">
             <section class="editor-section statement-section">
-              <div class="section-heading"><div><h2>Description</h2></div></div>
+              <div class="section-heading"><div><p class="eyebrow">C-PAGE COPY</p><h2>Page description</h2></div></div>
               <div class="field-grid">
-                <label class="field field-wide"><span>Description</span><textarea rows="4" data-draft-field="description" placeholder="Describe what belongs in this collection.">${escapeHtml(draft.description || "")}</textarea></label>
+                <label class="field field-wide"><span>What belongs here</span><textarea rows="4" data-draft-field="description" placeholder="Describe the point of view behind this C-page.">${escapeHtml(draft.description || "")}</textarea></label>
               </div>
             </section>
 
             <section class="editor-section sequence-section">
               <div class="section-heading">
-                <div><h2>Photos <span class="tabular">${(draft.shotIds || []).length}</span></h2></div>
-                <button type="button" class="button ghost-button" data-action="open-picker">${icons.add} Add from bank</button>
+                <div><p class="eyebrow">PUBLIC ORDER</p><h2>Photos <span class="tabular">${(draft.shotIds || []).length}</span></h2></div>
+                <div class="section-heading-actions">
+                  ${!isPitch ? `<button type="button" class="button ghost-button" data-action="randomize-c-page"${(draft.shotIds || []).length < 2 ? " disabled" : ""}>${icons.sync} Randomize</button>` : ""}
+                  <button type="button" class="button ghost-button" data-action="open-picker">${icons.add} Add from Frames</button>
+                </div>
               </div>
               ${renderSequence(draft.shotIds || [])}
             </section>
-
-            ${!isPitch ? renderPitchSection(pitches) : ""}
           </div>
 
           <aside class="editor-aside">
             ${renderPageMiniature(draft, isPitch)}
             <section class="aside-block">
-              <h3>Access</h3>
+              <h3>Publication</h3>
               <label class="switch-row"><span><strong>Page available</strong></span><input type="checkbox" data-draft-field="published"${draft.published ? " checked" : ""} /><i></i></label>
               ${isPitch ? `
                 <label class="switch-row"><span><strong>Link to ${route.cId.toUpperCase()}</strong></span><input type="checkbox" data-draft-field="allowCRootLink"${draft.allowCRootLink ? " checked" : ""} /><i></i></label>
@@ -909,7 +1035,7 @@
               <p>${escapeHtml(isPitch ? publicPitchUrl(draft) : publicCUrl(route.cId))}</p>
               <button type="button" class="text-button" data-action="copy-page-link">${icons.copy} Copy address</button>
             </section>
-            ${isPitch ? `<section class="aside-block danger-block"><p class="eyebrow">PITCH</p><p>Deleting this pitch keeps every photo in the bank.</p><button type="button" class="text-button danger-text" data-action="delete-pitch">Delete pitch</button></section>` : ""}
+            ${isPitch ? `<section class="aside-block danger-block"><p>Deleting this page keeps every photo in Frames.</p><button type="button" class="text-button danger-text" data-action="delete-pitch">Delete page</button></section>` : ""}
           </aside>
         </div>
       </section>
@@ -922,7 +1048,7 @@
       if (!allowAdd) {
         return `<div class="sequence-empty is-static"><span>${icons.sync}</span><strong>No imported photos yet</strong><small>Sync the connected Yandex Disk folder to populate this preview.</small></div>`;
       }
-      return `<button type="button" class="sequence-empty" data-action="open-picker"><span>${icons.add}</span><strong>Build the sequence</strong><small>Choose finished frames from the photo bank.</small></button>`;
+      return `<button type="button" class="sequence-empty" data-action="open-picker"><span>${icons.add}</span><strong>Add photos</strong><small>Choose photos from Frames.</small></button>`;
     }
     return `
       <div class="sequence-grid">
@@ -937,7 +1063,7 @@
               <div class="sequence-actions">
                 <button type="button" class="icon-button" data-action="move-shot" data-id="${escapeHtml(id)}" data-direction="-1" aria-label="Move photo up"${index === 0 ? " disabled" : ""}>${icons.chevronUp}</button>
                 <button type="button" class="icon-button" data-action="move-shot" data-id="${escapeHtml(id)}" data-direction="1" aria-label="Move photo down"${index === ids.length - 1 ? " disabled" : ""}>${icons.chevronDown}</button>
-                <button type="button" class="icon-button danger-icon" data-action="remove-sequence-shot" data-id="${escapeHtml(id)}" aria-label="Remove photo from sequence">${icons.remove}</button>
+                <button type="button" class="icon-button danger-icon" data-action="remove-sequence-shot" data-id="${escapeHtml(id)}" aria-label="Remove photo from page">${icons.remove}</button>
               </div>
             </article>
           `;
@@ -946,32 +1072,15 @@
     `;
   }
 
-  function renderPitchSection(pitches) {
-    return `
-      <section class="editor-section pitch-section">
-        <div class="section-heading"><div><h2>Pitches</h2></div><button type="button" class="button ghost-button" data-action="new-pitch">${icons.add} New pitch</button></div>
-        <div class="flat-list pitch-list">
-          ${pitches.length ? pitches.map((pitch) => `
-            <button type="button" class="flat-row" data-route="c/${route.cId}/pitch/${encodeURIComponent(pitch.id)}">
-              <span class="pitch-glyph">P</span>
-              <span><b>/${escapeHtml(pitch.slug)}</b><small>${(pitch.shotIds || []).length} photos · changed independently</small></span>
-              ${icons.arrow}
-            </button>
-          `).join("") : renderEmptyRow("No pitches from this C", "Create one when a client needs a tailored selection.")}
-        </div>
-      </section>
-    `;
-  }
-
   function renderPageMiniature(entity, isPitch) {
     const shots = shotMap();
     const sample = (entity.shotIds || []).slice(0, 3).map((id) => shots.get(id)).filter(Boolean);
     return `
       <figure class="page-miniature">
-        <div class="miniature-head"><strong>${route.cId.toUpperCase()}</strong></div>
+        <div class="miniature-head"><strong>${route.cId.toUpperCase()}</strong><span>${escapeHtml(C_TOPICS[route.cId])}</span></div>
         <p>${escapeHtml(entity.description || "Collection description")}</p>
         <div class="miniature-stream">${sample.length ? sample.map((shot) => `<img src="${escapeHtml(shot.thumbUrl || shot.imageUrl || "")}" alt="" />`).join("") : `<div class="miniature-placeholder"></div><div class="miniature-placeholder"></div>`}</div>
-        <figcaption>${isPitch ? "Pitch uses the same public pattern" : "Public pattern"}</figcaption>
+        <figcaption>${isPitch ? "Private C-page pattern" : "Public C-page pattern"}</figcaption>
       </figure>
     `;
   }
@@ -982,7 +1091,7 @@
       <section class="page previews-page">
         ${ui.previewFormOpen ? renderInlinePreviewForm() : ""}
         <div class="preview-list">
-          ${sorted.length ? sorted.map((preview) => renderPreviewCard(preview)).join("") : `<div class="large-empty"><span>${icons.previews}</span><h3>No previews yet</h3><p>Client name and Yandex Disk link are all you need.</p><button type="button" class="button primary-button" data-action="toggle-preview-form">${icons.add} New preview</button></div>`}
+          ${sorted.length ? sorted.map((preview) => renderPreviewCard(preview)).join("") : `<div class="large-empty"><span>${icons.previews}</span><h3>No Previews yet</h3><p>Client name and Yandex Disk link are all you need.</p><button type="button" class="button primary-button" data-action="toggle-preview-form">${icons.add} New Preview</button></div>`}
         </div>
       </section>
     `;
@@ -991,11 +1100,11 @@
   function renderInlinePreviewForm(prefill = "") {
     return `
       <form class="preview-create" data-form="create-preview">
-        <div><h2>Create preview</h2></div>
+        <div><h2>Create Preview</h2></div>
         <label class="field"><span>Client name</span><input name="clientName" value="${escapeHtml(prefill)}" placeholder="Sminex" autocomplete="organization" required /></label>
         <label class="field"><span>Public Yandex Disk folder</span><input type="url" name="sourceUrl" placeholder="https://disk.yandex.ru/d/..." inputmode="url" required /></label>
         ${renderPreviewProgress()}
-        <div class="form-actions"><button type="button" class="button ghost-button" data-action="toggle-preview-form"${ui.previewCreating ? " disabled" : ""}>Cancel</button><button type="submit" class="button primary-button"${ui.previewCreating ? " disabled" : ""}>Create preview ${icons.arrow}</button></div>
+        <div class="form-actions"><button type="button" class="button ghost-button" data-action="toggle-preview-form"${ui.previewCreating ? " disabled" : ""}>Cancel</button><button type="submit" class="button primary-button"${ui.previewCreating ? " disabled" : ""}>Create Preview ${icons.arrow}</button></div>
       </form>
     `;
   }
@@ -1018,15 +1127,15 @@
   function renderPreviewCreateModal() {
     return `
       <div class="modal-layer" role="presentation">
-        <button type="button" class="modal-backdrop" data-action="toggle-preview-form" aria-label="Close preview form"></button>
+        <button type="button" class="modal-backdrop" data-action="toggle-preview-form" aria-label="Close Preview form"></button>
         <div class="modal-card compact-modal" role="dialog" aria-modal="true" aria-labelledby="preview-create-title">
           <button type="button" class="icon-button modal-close" data-action="toggle-preview-form" aria-label="Close">${icons.close}</button>
           <form class="preview-create modal-form" data-form="create-preview">
-            <div><h2 id="preview-create-title">Create preview</h2></div>
+            <div><h2 id="preview-create-title">Create Preview</h2></div>
             <label class="field"><span>Client name</span><input name="clientName" placeholder="Sminex" autocomplete="organization" required autofocus /></label>
             <label class="field"><span>Public Yandex Disk folder</span><input type="url" name="sourceUrl" placeholder="https://disk.yandex.ru/d/..." inputmode="url" required /></label>
             ${renderPreviewProgress()}
-            <div class="form-actions"><button type="button" class="button ghost-button" data-action="toggle-preview-form"${ui.previewCreating ? " disabled" : ""}>Cancel</button><button type="submit" class="button primary-button"${ui.previewCreating ? " disabled" : ""}>Create preview ${icons.arrow}</button></div>
+            <div class="form-actions"><button type="button" class="button ghost-button" data-action="toggle-preview-form"${ui.previewCreating ? " disabled" : ""}>Cancel</button><button type="submit" class="button primary-button"${ui.previewCreating ? " disabled" : ""}>Create Preview ${icons.arrow}</button></div>
           </form>
         </div>
       </div>
@@ -1054,7 +1163,7 @@
         </button>
         <div class="preview-card-copy">
           <div><p class="eyebrow">${revoked ? "ACCESS CLOSED" : "CLIENT PREVIEW"}</p><h3>${escapeHtml(preview.clientName)}</h3></div>
-          <dl><div><dt>Photos</dt><dd class="tabular">${(preview.shotIds || []).length}</dd></div><div><dt>Expires</dt><dd>${dateLabel(preview.expiresAt)}</dd></div><div><dt>Updated</dt><dd>${dateLabel(preview.updatedAt || preview.createdAt, "—")}</dd></div></dl>
+          <dl><div><dt>Photos</dt><dd class="tabular">${(preview.shotIds || []).length}</dd></div><div><dt>Comments</dt><dd class="tabular">${(preview.comments || []).length}</dd></div><div><dt>Expires</dt><dd>${dateLabel(preview.expiresAt)}</dd></div><div><dt>Updated</dt><dd>${dateLabel(preview.updatedAt || preview.createdAt, "—")}</dd></div></dl>
           <button type="button" class="button ghost-button" data-route="preview/${encodeURIComponent(preview.id)}">Manage ${icons.arrow}</button>
         </div>
       </article>
@@ -1069,7 +1178,7 @@
       <section class="page editor-page preview-editor">
         <div class="preview-editor-hero">
           <div><h2>${escapeHtml(draft.clientName)}</h2><p>${(draft.shotIds || []).length} photos · ${dateLabel(draft.expiresAt)}</p></div>
-          <div class="preview-link-box"><span>${icons.lock}</span><p>${escapeHtml(link)}</p><button type="button" class="icon-button" data-action="copy-preview-link" aria-label="Copy preview link">${icons.copy}</button></div>
+              <div class="preview-link-box"><span>${icons.lock}</span><p>${escapeHtml(link)}</p><button type="button" class="icon-button" data-action="copy-preview-link" aria-label="Copy Preview link">${icons.copy}</button></div>
         </div>
 
         <div class="editor-grid">
@@ -1083,6 +1192,11 @@
               <div class="section-heading"><div><h2>Photos <span class="tabular">${(draft.shotIds || []).length}</span></h2></div></div>
               ${renderSequence(draft.shotIds || [], { allowAdd: false })}
             </section>
+
+            <section class="editor-section preview-comments-section">
+              <div class="section-heading"><div><h2>Client comments <span class="tabular">${(draft.comments || []).length}</span></h2></div></div>
+              ${renderPreviewComments(draft)}
+            </section>
           </div>
 
           <aside class="editor-aside">
@@ -1094,13 +1208,32 @@
             <section class="aside-block">
               <h3>Protection</h3>
               <label class="switch-row"><span><strong>Preview available</strong></span><input type="checkbox" data-draft-field="published"${draft.published ? " checked" : ""} /><i></i></label>
+              <label class="switch-row"><span><strong>Photo watermarks</strong><small>Show LIREAUTOURDUMONDE on every photo</small></span><input type="checkbox" data-draft-field="showWatermark"${draft.showWatermark !== false ? " checked" : ""} /><i></i></label>
               <div class="fixed-protection-row"><span>${icons.lock}</span><span><strong>Downloads blocked</strong></span></div>
             </section>
-            <section class="aside-block danger-block"><h3>Access</h3>${draft.revoked ? `<p>Revoked</p>` : `<button type="button" class="text-button danger-text" data-action="revoke-preview">Revoke preview</button>`}<button type="button" class="text-button danger-text" data-action="delete-preview">Delete preview</button></section>
+            <section class="aside-block danger-block"><h3>Access</h3>${draft.revoked ? `<p>Revoked</p>` : `<button type="button" class="text-button danger-text" data-action="revoke-preview">Revoke Preview</button>`}<button type="button" class="text-button danger-text" data-action="delete-preview">Delete Preview</button></section>
           </aside>
         </div>
       </section>
     `;
+  }
+
+  function renderPreviewComments(preview) {
+    const shots = shotMap();
+    const order = new Map((preview.shotIds || []).map((id, index) => [id, index]));
+    const comments = [...(preview.comments || [])]
+      .filter((comment) => String(comment.text || "").trim())
+      .sort((a, b) => (order.get(a.shotId) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.shotId) ?? Number.MAX_SAFE_INTEGER));
+    if (!comments.length) {
+      return `<div class="comments-empty"><span>${icons.previews}</span><strong>No client comments yet</strong><small>Notes saved below individual photos will appear here.</small></div>`;
+    }
+    return `<div class="preview-comments">${comments.map((comment) => {
+      const shot = shots.get(comment.shotId);
+      return `<article class="preview-comment">
+        ${shot ? `<img src="${escapeHtml(shot.thumbUrl || shot.imageUrl || "")}" alt="" loading="lazy" decoding="async" />` : `<span class="preview-comment-missing">${icons.frames}</span>`}
+        <div><p>${escapeHtml(comment.text)}</p><small>${escapeHtml(shot?.filename || "Photo no longer in Preview")} · ${dateLabel(comment.updatedAt || comment.createdAt, "Saved")}</small></div>
+      </article>`;
+    }).join("")}</div>`;
   }
 
   function renderSettings() {
@@ -1170,25 +1303,8 @@
               `;
             }).join("") : `<div class="empty-row"><strong>No photos found</strong><span>Try another search.</span></div>`}
           </div>
-          <footer class="modal-foot"><span><b class="tabular">${ui.pickerSelection.size}</b> selected</span><div><button type="button" class="button ghost-button" data-action="close-picker">Cancel</button><button type="button" class="button primary-button" data-action="apply-picker"${!ui.pickerSelection.size ? " disabled" : ""}>Add to sequence</button></div></footer>
+          <footer class="modal-foot"><span><b class="tabular">${ui.pickerSelection.size}</b> selected</span><div><button type="button" class="button ghost-button" data-action="close-picker">Cancel</button><button type="button" class="button primary-button" data-action="apply-picker"${!ui.pickerSelection.size ? " disabled" : ""}>Add photos</button></div></footer>
         </section>
-      </div>
-    `;
-  }
-
-  function renderPitchModal() {
-    if (!ui.pitchModalOpen || route.page !== "c") return "";
-    return `
-      <div class="modal-layer" role="presentation">
-        <button type="button" class="modal-backdrop" data-action="close-pitch-modal" aria-label="Close new pitch dialog"></button>
-        <div class="modal-card compact-modal" role="dialog" aria-modal="true" aria-labelledby="pitch-title">
-          <button type="button" class="icon-button modal-close" data-action="close-pitch-modal" aria-label="Close">${icons.close}</button>
-          <form class="modal-form" data-form="create-pitch">
-            <div><h2 id="pitch-title">New pitch</h2><p>Starts as an exact copy of ${route.cId.toUpperCase()}.</p></div>
-            <label class="field"><span>Pitch address</span><div class="url-input"><span>${route.cId}.lireautour.ru/</span><input name="pitch" placeholder="client-project" pattern="[a-zA-Z0-9-]+" autocomplete="off" required autofocus /></div></label>
-            <div class="form-actions"><button type="button" class="button ghost-button" data-action="close-pitch-modal">Cancel</button><button type="submit" class="button primary-button">Create pitch ${icons.arrow}</button></div>
-          </form>
-        </div>
       </div>
     `;
   }
@@ -1222,16 +1338,28 @@
           <main class="workspace-main">${renderPage()}</main>
         </div>
         ${renderFramePicker()}
-        ${renderPitchModal()}
         ${renderToast()}
       </div>
     `;
     document.title = `${currentTitle()} — LIREAUTOUR Admin`;
     resizeTextareas();
-    if (!demoMode && route.page === "frames" && !ui.diskStatus && !ui.diskLoading) {
+    if (route.page === "frames" && !ui.diskStatus && !ui.diskLoading) {
       void loadDiskStatus({ silent: true });
     }
     scheduleImportPoll();
+  }
+
+  function renderPreservingPickerScroll() {
+    const positions = new Map();
+    [".disk-browser", ".disk-grid", ".picker-modal", ".picker-grid"].forEach((selector) => {
+      const element = app.querySelector(selector);
+      if (element) positions.set(selector, element.scrollTop);
+    });
+    render();
+    positions.forEach((scrollTop, selector) => {
+      const element = app.querySelector(selector);
+      if (element) element.scrollTop = scrollTop;
+    });
   }
 
   function resizeTextareas() {
@@ -1331,6 +1459,21 @@
     render();
   }
 
+  function randomizeCPage() {
+    if (!draft || route.page !== "c" || (draft.shotIds || []).length < 2) return;
+    const original = [...draft.shotIds];
+    const shuffled = [...original];
+    for (let index = shuffled.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+    }
+    if (shuffled.every((id, index) => id === original[index])) {
+      [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
+    }
+    draft.shotIds = shuffled;
+    render();
+  }
+
   async function copyText(value, successMessage = "Link copied.") {
     try {
       await navigator.clipboard.writeText(value);
@@ -1346,7 +1489,7 @@
       form.append("shots[]", file);
       const xhr = new XMLHttpRequest();
       xhr.open("POST", "./api.php?action=upload");
-      xhr.timeout = 240000;
+      xhr.timeout = 900000;
       xhr.setRequestHeader("X-CSRF-Token", csrfToken);
       xhr.upload.addEventListener("progress", (event) => {
         if (event.lengthComputable) onProgress(event.loaded / Math.max(1, event.total));
@@ -1402,8 +1545,8 @@
       showToast("Only JPEG, PNG, and TIFF images are supported.", "error", 5000);
       return;
     }
-    if (selected.some((file) => Number(file.size || 0) > 120 * 1024 * 1024)) {
-      showToast("Each image must be no larger than 120 MB.", "error", 5000);
+    if (selected.some((file) => Number(file.size || 0) > 200 * 1024 * 1024)) {
+      showToast("Each original must be no larger than 200 MB.", "error", 5000);
       return;
     }
 
@@ -1486,6 +1629,7 @@
     } else if (action === "close-disk") {
       ui.diskBrowserOpen = false;
       ui.diskError = "";
+      ui.backgroundRenderPending = false;
       render();
     } else if (action === "disk-open-folder") {
       await loadDiskFolder(actionNode.dataset.path || "disk:/", 0);
@@ -1494,13 +1638,13 @@
       if (!entry) return;
       if (ui.diskSelection.has(entry.path)) ui.diskSelection.delete(entry.path);
       else ui.diskSelection.set(entry.path, entry);
-      render();
+      renderPreservingPickerScroll();
     } else if (action === "disk-toggle-folder") {
       const entry = (ui.diskListing?.entries || []).find((item) => item.path === actionNode.dataset.path);
       if (!entry) return;
       if (ui.diskFolders.has(entry.path)) ui.diskFolders.delete(entry.path);
       else ui.diskFolders.set(entry.path, entry);
-      render();
+      renderPreservingPickerScroll();
     } else if (action === "disk-import") {
       await queueDiskImport();
     } else if (action === "choose-upload") {
@@ -1522,7 +1666,7 @@
       const id = actionNode.dataset.id;
       if (ui.pickerSelection.has(id)) ui.pickerSelection.delete(id);
       else ui.pickerSelection.add(id);
-      render();
+      renderPreservingPickerScroll();
     } else if (action === "apply-picker") {
       draft.shotIds = [...(draft.shotIds || []), ...ui.pickerSelection];
       ui.pickerOpen = false;
@@ -1533,16 +1677,8 @@
     } else if (action === "remove-sequence-shot") {
       draft.shotIds = (draft.shotIds || []).filter((id) => id !== actionNode.dataset.id);
       render();
-    } else if (action === "new-pitch") {
-      if (isDirty()) {
-        await saveDraft();
-        if (isDirty()) return;
-      }
-      ui.pitchModalOpen = true;
-      render();
-    } else if (action === "close-pitch-modal") {
-      ui.pitchModalOpen = false;
-      render();
+    } else if (action === "randomize-c-page") {
+      randomizeCPage();
     } else if (action === "toggle-preview-form") {
       if (ui.previewCreating) return;
       ui.previewFormOpen = !ui.previewFormOpen;
@@ -1588,11 +1724,11 @@
         showToast(error.message, "error", 5000);
       }
     } else if (action === "delete-pitch") {
-      if (!window.confirm("Delete this pitch? Photos stay in the bank.")) return;
+      if (!window.confirm("Delete this page? Photos stay in Frames.")) return;
       try {
         const next = await postJson("delete-pitch", { id: draft.id });
         state = normalizeState(next?.cProfiles ? next : { ...state, pitches: state.pitches.filter((item) => item.id !== draft.id) });
-        showToast("Pitch deleted.");
+        showToast("Page deleted.");
         go(`c/${route.cId}`);
       } catch (error) {
         showToast(error.message, "error", 5000);
@@ -1644,6 +1780,7 @@
       const value = filter.value;
       if (filter.dataset.filter === "frames") ui.frameFilter = value;
       if (filter.dataset.filter === "picker") ui.pickerFilter = value;
+      if (filter.dataset.filter === "disk") ui.diskFilter = value;
       const cursor = filter.selectionStart;
       render();
       const replacement = app.querySelector(`[data-filter="${filter.dataset.filter}"]`);
@@ -1670,6 +1807,33 @@
       }
     }
 
+    const diskClient = event.target.closest("[data-disk-client]");
+    if (diskClient) {
+      ui.diskClientId = diskClient.value;
+    }
+
+    const diskSort = event.target.closest("[data-disk-sort]");
+    if (diskSort) {
+      rememberDiskSort(diskSort.value);
+      render();
+    }
+
+  });
+
+  app.addEventListener("error", (event) => {
+    const thumbnail = event.target.closest?.("[data-disk-thumbnail]");
+    if (!thumbnail) return;
+    thumbnail.closest(".disk-thumb")?.classList.add("is-missing");
+  }, true);
+
+  app.addEventListener("focusout", () => {
+    if (!ui.backgroundRenderPending) return;
+    window.requestAnimationFrame(() => {
+      if (ui.backgroundRenderPending && !ui.diskBrowserOpen && !activeControlNeedsStability()) {
+        ui.backgroundRenderPending = false;
+        render();
+      }
+    });
   });
 
   app.addEventListener("submit", async (event) => {
@@ -1692,14 +1856,6 @@
         updateStateEntity("clients", client);
         form.reset();
         showToast("Client added.");
-      } else if (form.dataset.form === "create-pitch") {
-        const slug = slugify(formData.get("pitch"));
-        if (!slug) throw new Error("Enter a pitch address.");
-        const pitch = await postJson("create-pitch", { parentC: route.cId, slug });
-        updateStateEntity("pitches", pitch);
-        ui.pitchModalOpen = false;
-        showToast("Pitch copied from the current C.");
-        go(`c/${route.cId}/pitch/${encodeURIComponent(pitch.id)}`);
       } else if (form.dataset.form === "create-preview") {
         ui.previewCreating = true;
         setPreviewProgress("Creating preview…");
@@ -1816,11 +1972,11 @@
       topic: C_TOPICS[id],
       published: index < 3,
       description: [
-        "Precise interior photography shaped by light, colour and architectural geometry.",
-        "Architecture reproduced as structure: proportion, surface and context.",
-        "Industrial systems photographed with technical clarity.",
-        "Spaces made for people, read through rhythm and atmosphere.",
-        "Objects and materials reduced to their essential construction."
+        C_DESCRIPTIONS.c1,
+        C_DESCRIPTIONS.c2,
+        C_DESCRIPTIONS.c3,
+        C_DESCRIPTIONS.c4,
+        C_DESCRIPTIONS.c5
       ][index],
       shotIds: shots.slice(index, index + 5).map((shot) => shot.id)
     }));
@@ -1841,9 +1997,18 @@
       token: "Sminex",
       publicUrl: "https://lireautour.ru/Sminex",
       clientName: "Sminex",
-        sourceConfigured: true,
+      sourceConfigured: true,
       shotIds: shots.slice(0, 6).map((shot) => shot.id),
+      comments: [
+        {
+          shotId: shots[1].id,
+          text: "Please make the window reflection less prominent and keep the warmer skin tone.",
+          createdAt: new Date(Date.now() - 86400000).toISOString(),
+          updatedAt: new Date(Date.now() - 3600000).toISOString()
+        }
+      ],
       published: true,
+      showWatermark: true,
       revoked: false,
       allowDownload: false,
       createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
@@ -1892,6 +2057,45 @@
     await new Promise((resolve) => window.setTimeout(resolve, 90));
     const input = options.body ? JSON.parse(options.body) : {};
     if (action === "state") return cloneEntity(state);
+    if (action === "yandex-status") {
+      return {
+        configured: true,
+        connected: true,
+        readyCount: 0,
+        activeCount: 0,
+        jobs: [],
+        storage: null
+      };
+    }
+    if (action === "yandex-list") {
+      const path = input.path || "disk:/";
+      const isRoot = path === "disk:/";
+      const entries = Array.from({ length: isRoot ? 18 : 12 }, (_, index) => {
+        const created = new Date(Date.now() - index * 86400000 * 2).toISOString();
+        const modified = new Date(Date.now() - index * 86400000).toISOString();
+        if (isRoot) {
+          return {
+            name: `${String.fromCharCode(65 + index)} Project`,
+            path: `disk:/${String.fromCharCode(65 + index)} Project`,
+            type: "dir",
+            size: 0,
+            created,
+            modified,
+            thumbnailUrl: ""
+          };
+        }
+        return {
+          name: `Portrait_${String(index + 1).padStart(2, "0")}.jpg`,
+          path: `${path}/Portrait_${String(index + 1).padStart(2, "0")}.jpg`,
+          type: "file",
+          size: 2400000 + index * 170000,
+          created,
+          modified,
+          thumbnailUrl: state.shots[index % state.shots.length].thumbUrl
+        };
+      });
+      return { path, name: isRoot ? "Disk" : path.split("/").pop(), entries, total: entries.length, nextOffset: entries.length };
+    }
     if (action === "save-c") return cloneEntity(input);
     if (action === "save-pitch") return { ...state.pitches.find((item) => item.id === input.id), ...cloneEntity(input) };
     if (action === "save-preview") return { ...state.previews.find((item) => item.id === input.id), ...cloneEntity(input), updatedAt: new Date().toISOString() };
@@ -1901,7 +2105,7 @@
     }
     if (action === "create-preview") {
       const token = previewName(input.clientName);
-      return { id: `demo-preview-${Date.now()}`, token, publicUrl: `https://lireautour.ru/${encodeURIComponent(token)}`, clientName: input.clientName, sourceConfigured: Boolean(input.folderUrl), shotIds: state.shots.slice(0, 5).map((shot) => shot.id), published: true, revoked: false, allowDownload: false, syncStatus: "pending", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400000 * 14).toISOString() };
+      return { id: `demo-preview-${Date.now()}`, token, publicUrl: `https://lireautour.ru/preview.php?token=${encodeURIComponent(token)}`, clientName: input.clientName, sourceConfigured: Boolean(input.folderUrl), shotIds: state.shots.slice(0, 5).map((shot) => shot.id), published: true, showWatermark: true, revoked: false, allowDownload: false, syncStatus: "pending", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400000 * 14).toISOString() };
     }
     if (action === "sync-preview") {
       const preview = state.previews.find((item) => item.id === input.id);

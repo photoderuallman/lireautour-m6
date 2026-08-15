@@ -11,38 +11,34 @@ if (auth_is_authenticated()) {
 $csrf = auth_csrf_token();
 $hasCredentials = auth_public_credential_count() > 0;
 $next = auth_safe_redirect_target((string) ($_GET['next'] ?? './main.php'));
+$assetVersion = (string) max(
+    (int) (@filemtime(__DIR__ . '/m6-auth.css') ?: 0),
+    (int) (@filemtime(__DIR__ . '/auth/passkey.js') ?: 0)
+);
 ?><!doctype html>
 <html lang="ru">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#080808" />
+    <meta name="theme-color" content="#0a0a0a" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="csrf-token" content="<?= auth_h($csrf) ?>" />
     <title>LIREAUTOUR Login</title>
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./m6-auth.css?v=<?= auth_h($assetVersion) ?>" />
   </head>
   <body>
-    <main class="login-minimal">
-      <section class="login-stack" aria-labelledby="login-title">
-        <div class="login-mark" id="login-title">
-        <span>LIREAUTOURDUMONDE</span>
-        <span>commercial photography project</span>
-        </div>
+    <main class="m6-login"<?= $hasCredentials ? ' data-passkey-auto' : '' ?>>
+      <a class="m6-login__brand" href="https://lireautour.ru/">Lireautour</a>
+      <section class="m6-login__verification" aria-labelledby="login-title">
+        <h1 id="login-title">Passkey verification</h1>
         <?php if ($hasCredentials): ?>
-          <button type="button" class="login-passkey-button" data-passkey-login>Continue with passkey</button>
-          <p class="login-note">Face ID, Touch ID or your security key opens after this click.</p>
+          <button type="button" class="m6-login__passkey" data-passkey-login aria-label="Retry passkey verification">Passkey verification</button>
         <?php else: ?>
-          <p class="login-note">No passkey is registered in this installation.</p>
-          <a class="login-passkey-button" href="./auth/setup.php">Set up a passkey</a>
+          <a class="m6-login__setup" href="./auth/setup.php">Set up a passkey</a>
         <?php endif; ?>
-        <div class="login-status" data-auth-status></div>
-        <nav class="login-links" aria-label="Login links">
-          <?php if (!$hasCredentials): ?><a href="./auth/setup.php">setup</a><?php endif; ?>
-          <a href="./auth/recovery.php?next=<?= rawurlencode($next) ?>">recovery</a>
-        </nav>
+        <div class="m6-login__status" data-auth-status aria-live="polite"></div>
       </section>
     </main>
-    <script src="./auth/passkey.js" data-auth-base="./auth" defer></script>
+    <script src="./auth/passkey.js?v=<?= auth_h($assetVersion) ?>" data-auth-base="./auth" defer></script>
   </body>
 </html>

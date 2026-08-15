@@ -247,11 +247,11 @@ function yd_path(string $path): string
     return $path;
 }
 
-function yd_resource(string $path, bool $includeChildren = false, int $offset = 0, int $limit = 120): array
+function yd_resource(string $path, bool $includeChildren = false, int $offset = 0, int $limit = 200): array
 {
-    $fields = 'name,path,resource_id,type,mime_type,size,modified,md5,preview';
+    $fields = 'name,path,resource_id,type,mime_type,size,created,modified,md5,preview';
     if ($includeChildren) {
-        $childFields = ['name', 'path', 'resource_id', 'type', 'mime_type', 'size', 'modified', 'md5', 'preview'];
+        $childFields = ['name', 'path', 'resource_id', 'type', 'mime_type', 'size', 'created', 'modified', 'md5', 'preview'];
         $fields .= ',' . implode(',', array_map(
             static fn(string $field): string => '_embedded.items.' . $field,
             $childFields
@@ -263,6 +263,9 @@ function yd_resource(string $path, bool $includeChildren = false, int $offset = 
         'fields' => $fields,
         'limit' => max(1, min(200, $limit)),
         'offset' => max(0, $offset),
+        'sort' => 'name',
+        'preview_size' => 'XL',
+        'preview_crop' => 'false',
     ]);
 }
 
@@ -286,6 +289,7 @@ function yd_public_entry(array $item): ?array
         'resourceId' => (string) ($item['resource_id'] ?? ''),
         'type' => $type === 'dir' ? 'dir' : 'file',
         'size' => (int) ($item['size'] ?? 0),
+        'created' => (string) ($item['created'] ?? ''),
         'modified' => (string) ($item['modified'] ?? ''),
         'md5' => (string) ($item['md5'] ?? ''),
         'sourceMime' => la_normalize_photo_mime((string) ($item['mime_type'] ?? '')),
@@ -295,21 +299,42 @@ function yd_public_entry(array $item): ?array
 
 function yd_list(string $path, int $offset = 0): array
 {
-    $resource = yd_resource($path, true, $offset);
-    if (($resource['type'] ?? '') !== 'dir') {
-        throw new RuntimeException('This Disk item is not a folder.');
-    }
-    $embedded = is_array($resource['_embedded'] ?? null) ? $resource['_embedded'] : [];
+    $path = yd_path($path);
+    $resource = [];
     $entries = [];
-    foreach (($embedded['items'] ?? []) as $item) {
-        if (!is_array($item)) {
-            continue;
+    $cursor = max(0, $offset);
+    $remoteTotal = null;
+
+    do {
+        $page = yd_resource($path, true, $cursor, 200);
+        if (!$resource) {
+            $resource = $page;
         }
-        $entry = yd_public_entry($item);
-        if ($entry !== null) {
-            $entries[] = $entry;
+        if (($page['type'] ?? '') !== 'dir') {
+            throw new RuntimeException('This Disk item is not a folder.');
         }
-    }
+
+        $embedded = is_array($page['_embedded'] ?? null) ? $page['_embedded'] : [];
+        $items = is_array($embedded['items'] ?? null) ? $embedded['items'] : [];
+        foreach ($items as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $entry = yd_public_entry($item);
+            if ($entry !== null) {
+                $entries[] = $entry;
+            }
+        }
+
+        $pageOffset = (int) ($embedded['offset'] ?? $cursor);
+        $remoteTotal = max(0, (int) ($embedded['total'] ?? count($items)));
+        $nextCursor = $pageOffset + count($items);
+        if ($nextCursor <= $cursor || count($items) === 0) {
+            break;
+        }
+        $cursor = $nextCursor;
+    } while ($cursor < $remoteTotal);
+
     usort($entries, static function (array $a, array $b): int {
         if ($a['type'] !== $b['type']) {
             return $a['type'] === 'dir' ? -1 : 1;
@@ -320,10 +345,25 @@ function yd_list(string $path, int $offset = 0): array
         'path' => (string) ($resource['path'] ?? yd_path($path)),
         'name' => (string) ($resource['name'] ?? 'Disk'),
         'entries' => $entries,
-        'offset' => (int) ($embedded['offset'] ?? $offset),
-        'total' => (int) ($embedded['total'] ?? count($entries)),
-        'nextOffset' => (int) ($embedded['offset'] ?? $offset) + (int) ($embedded['limit'] ?? count($entries)),
+        'offset' => 0,
+        'total' => count($entries),
+        'remoteTotal' => $remoteTotal ?? count($entries),
+        'nextOffset' => count($entries),
     ];
+}
+
+function yd_thumbnail_response(string $path): void
+{
+    $resource = yd_resource($path);
+    if (!yd_is_supported_photo($resource)) {
+        la_error('Yandex thumbnail is unavailable.', 404);
+    }
+
+    $preview = trim((string) ($resource['preview'] ?? ''));
+    if ($preview === '') {
+        $preview = yd_download_href($path);
+    }
+    yd_binary_response($preview);
 }
 
 function yd_http_download_to_file(string $url, string $target, int $maxBytes): void
@@ -367,6 +407,7 @@ function yd_binary_response(string $url): void
     if (!function_exists('curl_init')) {
         la_error('PHP cURL extension is required for Yandex Disk.', 500);
     }
+    $accessToken = yd_access_token();
     $curl = curl_init($url);
     curl_setopt_array($curl, [
         CURLOPT_FOLLOWLOCATION => true,
@@ -374,6 +415,8 @@ function yd_binary_response(string $url): void
         CURLOPT_TIMEOUT => 35,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FAILONERROR => false,
+        CURLOPT_HTTPHEADER => ['Authorization: OAuth ' . $accessToken],
+        CURLOPT_USERAGENT => 'LIREAUTOUR/1.0',
     ]);
     $bytes = curl_exec($curl);
     $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
@@ -383,7 +426,7 @@ function yd_binary_response(string $url): void
         la_error('Yandex thumbnail is unavailable.', 404);
     }
     header('Content-Type: ' . (str_starts_with($contentType, 'image/') ? $contentType : 'image/jpeg'));
-    header('Cache-Control: private, max-age=300');
+    header('Cache-Control: private, max-age=900');
     echo $bytes;
     exit;
 }
@@ -445,6 +488,47 @@ function yd_existing_shot(array $data, array $entry): ?array
 function yd_storage_cache_path(): string
 {
     return la_data_dir() . '/storage-usage.json';
+}
+
+function yd_yandex_storage_cache_path(): string
+{
+    return la_data_dir() . '/yandex-storage-usage.json';
+}
+
+function yd_yandex_storage_status(): ?array
+{
+    $connected = trim((string) ((yd_read_token() ?? [])['access_token'] ?? '')) !== '';
+    if (!$connected) {
+        return null;
+    }
+
+    $cachePath = yd_yandex_storage_cache_path();
+    $cache = is_file($cachePath) ? json_decode((string) file_get_contents($cachePath), true) : null;
+    $measuredAt = is_array($cache) ? strtotime((string) ($cache['measuredAt'] ?? '')) : false;
+    if ($measuredAt !== false && (time() - $measuredAt) <= 120) {
+        return $cache;
+    }
+
+    try {
+        $disk = yd_disk_api('', ['fields' => 'total_space,used_space,trash_size']);
+        $total = max(0, (int) ($disk['total_space'] ?? 0));
+        $used = max(0, (int) ($disk['used_space'] ?? 0));
+        $status = [
+            'totalBytes' => $total,
+            'usedBytes' => $used,
+            'freeBytes' => max(0, $total - $used),
+            'trashBytes' => max(0, (int) ($disk['trash_size'] ?? 0)),
+            'measuredAt' => la_now(),
+        ];
+        $encoded = json_encode($status, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if (is_string($encoded)) {
+            file_put_contents($cachePath, $encoded, LOCK_EX);
+            @chmod($cachePath, 0600);
+        }
+        return $status;
+    } catch (Throwable $error) {
+        return is_array($cache) ? $cache : null;
+    }
 }
 
 function yd_measure_directory_usage(string $root): ?int
@@ -561,7 +645,7 @@ function yd_storage_status(bool $refresh = false): array
 function yd_assert_storage(int $sourceBytes, bool $sourceAlreadyStored = false, bool $refresh = false): void
 {
     $storage = yd_storage_status($refresh);
-    $expectedSourceBytes = $sourceBytes > 0 ? $sourceBytes : 120 * 1024 * 1024;
+    $expectedSourceBytes = $sourceBytes > 0 ? $sourceBytes : 200 * 1024 * 1024;
     $workingHeadroom = max(
         12 * 1024 * 1024,
         ($sourceAlreadyStored ? 0 : $expectedSourceBytes) + 7 * 1024 * 1024
@@ -643,8 +727,11 @@ function yd_gallery_upload_error(int $error): string
  * Move browser-selected images into private temporary storage and enqueue them.
  * Derivatives are created later by the same persistent worker used by Disk imports.
  */
-function yd_queue_gallery_uploads(array $files): array
+function yd_queue_gallery_uploads(array $files, string $targetC = ''): array
 {
+    if ($targetC !== '' && !in_array($targetC, la_c_ids(), true)) {
+        throw new RuntimeException('Unknown C-page upload target.');
+    }
     if (empty($files['name']) || !isset($files['tmp_name'], $files['error'])) {
         throw new RuntimeException('Choose one or more JPEG, PNG, or TIFF images.');
     }
@@ -674,8 +761,8 @@ function yd_queue_gallery_uploads(array $files): array
         if ($temporary === '' || !is_uploaded_file($temporary)) {
             throw new RuntimeException('A selected image could not be verified as an upload.');
         }
-        if ($bytes < 1 || $bytes > 120 * 1024 * 1024) {
-            throw new RuntimeException('Each image must be no larger than 120 MB.');
+        if ($bytes < 1 || $bytes > 200 * 1024 * 1024) {
+            throw new RuntimeException('Each image must be no larger than 200 MB.');
         }
         $info = la_photo_source_info($temporary);
         la_assert_photo_decoder_available((string) $info['mime']);
@@ -721,6 +808,7 @@ function yd_queue_gallery_uploads(array $files): array
                 'status' => 'Queued',
                 'clientId' => '',
                 'clientName' => '',
+                'targetC' => $targetC,
                 'createdAt' => la_now(),
                 'updatedAt' => la_now(),
             ];
@@ -1103,6 +1191,20 @@ function yd_finalize_job(string $jobId, array $shot): void
         if (!$shotExists) {
             array_unshift($data['shots'], $shot);
         }
+        $targetC = (string) ($data['yandexImports'][$jobIndex]['targetC'] ?? '');
+        if ($targetC !== '' && in_array($targetC, la_c_ids(), true)) {
+            foreach ($data['cProfiles'] as &$profile) {
+                if ((string) ($profile['id'] ?? '') !== $targetC) {
+                    continue;
+                }
+                $profile['shotIds'] = la_unique_strings(array_merge(
+                    is_array($profile['shotIds'] ?? null) ? $profile['shotIds'] : [],
+                    [(string) ($shot['id'] ?? '')]
+                ));
+                break;
+            }
+            unset($profile);
+        }
         $now = la_now();
         $data['yandexImports'][$jobIndex] = array_merge($data['yandexImports'][$jobIndex], [
             'status' => 'Ready',
@@ -1117,6 +1219,7 @@ function yd_finalize_job(string $jobId, array $shot): void
             $data['yandexImports'][$jobIndex]['temporaryStoredName'],
             $data['yandexImports'][$jobIndex]['stagedName']
         );
+        $data = la_normalize_assignments($data);
         return ['changed' => true, 'value' => true];
     });
     if ($result !== true) {
@@ -1164,7 +1267,7 @@ function yd_process_import_queue(int $maxJobs = 1): array
                     yd_http_download_to_file(
                         yd_download_href((string) ($job['path'] ?? '')),
                         $paths['staged'],
-                        120 * 1024 * 1024
+                        200 * 1024 * 1024
                     );
                     @chmod($paths['staged'], 0640);
                     $sourcePath = $paths['staged'];
@@ -1254,6 +1357,7 @@ function yd_import_status(): array
         'connected' => trim((string) ((yd_read_token() ?? [])['access_token'] ?? '')) !== '',
         'connectionMode' => 'verification-code',
         'storage' => yd_storage_status(),
+        'yandexStorage' => yd_yandex_storage_status(),
         'activeCount' => count($activeJobs),
         'readyCount' => $readyCount,
         'jobs' => $jobs,
